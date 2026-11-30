@@ -1,8 +1,11 @@
 // Abertura (Utils.startBootRequests + Utils.prepare): o Remote Config e a versão na loja saem na hora, junto com a
 // checagem de OTA, e o prepare usa as mesmas idas à rede, sem repetir. As regras continuam: o app só fica pronto com o
 // Remote Config da rede e o veredito da trava da loja; sem resposta da loja, vale a versão do Remote Config (válvula).
+// Trava da loja (1.5.10): a versão que a loja confirmou fica gravada no aparelho e a abertura seguinte não consulta a
+// loja; no Android a versão é lida da página da Play nas duas formas em que a página a escreve.
 // Importa o Utils.ts de verdade, com as dependências mockadas; cada teste usa uma instância nova do módulo.
 import {afterAll, beforeAll, beforeEach, describe, expect, jest, mock, test} from "bun:test";
+import {PLAY_PAGE_LABEL, PLAY_PAGE_NO_VERSION, PLAY_PAGE_NOT_FOUND, PLAY_PAGE_POSITION, PLAY_PAGE_POSITION_NOTES} from "./helpers/play-store-fixtures";
 
 const stub = () => () => {};
 const resolved = (value?: any) => () => Promise.resolve(value);
@@ -29,7 +32,15 @@ const state = {
     storeVersion: "1.0.0",
     otaChecks: 0,
     otaAnswer: null as ReturnType<typeof deferred<void>> | null, // null = a checagem de OTA responde na hora
+    storage: {} as Record<string, string>, // AsyncStorage
+    storageHangs: false, // a leitura da memória da trava nunca responde
+    events: [] as Array<{name: string; params: any}>, // logUtilsEvent
+    playStatus: 200,
+    playHtml: "",
 };
+const STORE_GATE_KEY = "@expo_utils_store_gate";
+// Platform do react-native: o Utils.ts lê `Platform.OS` na hora, então o teste troca a plataforma por aqui.
+const platform = {OS: "ios", Version: "26.5", select: (o: any) => o[platform.OS] ?? o.default};
 const appStateListeners = new Set<(next: string) => void>();
 const setAppState = async (next: string) => {
     for (const listener of [...appStateListeners]) listener(next);
@@ -48,7 +59,7 @@ mock.module("react-native", () => ({
             return {remove: () => appStateListeners.delete(listener)};
         },
     },
-    Platform: {OS: "ios", Version: "26.5", select: (o: any) => o.ios ?? o.default},
+    Platform: platform,
     Linking: {openURL: resolved(), canOpenURL: resolved(true)},
     LogBox: {ignoreLogs: stub(), ignoreAllLogs: stub()},
     DevSettings: {addMenuItem: stub()},
@@ -94,8 +105,24 @@ mock.module("../utils/settings", () => ({
     mergeRemoteConfigBlocks: (utils: any, screens: any) => ({...screens, ...utils}),
 }));
 mock.module("../utils/attribution", () => ({runAttributionPhase1: resolved(), runAttributionPhase2: resolved(), setRcAttributesLate: stub(), refreshAttributionAfterAtt: resolved()}));
-mock.module("../utils/analytics", () => ({logUtilsEvent: stub(), setUtilsUserProperty: stub()}));
-mock.module("@react-native-async-storage/async-storage", () => ({default: {getItem: resolved(null), setItem: resolved()}}));
+mock.module("../utils/analytics", () => ({
+    logUtilsEvent: (name: string, params: any) => {
+        state.events.push({name, params});
+    },
+    setUtilsUserProperty: stub(),
+}));
+mock.module("@react-native-async-storage/async-storage", () => ({
+    default: {
+        getItem: (key: string) => {
+            if (state.storageHangs && key === STORE_GATE_KEY) return new Promise(() => {});
+            return Promise.resolve(key in state.storage ? state.storage[key] : null);
+        },
+        setItem: (key: string, value: string) => {
+            state.storage[key] = value;
+            return Promise.resolve();
+        },
+    },
+}));
 mock.module("expo-splash-screen", () => ({hideAsync: resolved(), preventAutoHideAsync: resolved(), setOptions: stub()}));
 mock.module("expo-localization", () => ({getLocales: () => [{languageCode: "pt", regionCode: "BR"}]}));
 mock.module("expo-application", () => ({nativeApplicationVersion: "1.0.0", nativeBuildVersion: "1", applicationId: "com.exemplo"}));
@@ -135,6 +162,7 @@ const realFetch = globalThis.fetch;
 (globalThis as any).fetch = (url: string) => {
     state.lookups.push(String(url));
     if (state.lookupAnswer) return state.lookupAnswer.promise;
+    if (String(url).includes("play.google.com")) return Promise.resolve({status: state.playStatus, text: async () => state.playHtml});
     return Promise.resolve({json: async () => ({results: [{version: state.storeVersion}]})});
 };
 
@@ -154,7 +182,9 @@ beforeEach(() => {
     delete (globalThis as any).adsDisabledByStoreGate;
     delete (globalThis as any).isAdsEnabled;
     appStateListeners.clear();
+    platform.OS = "ios";
     Object.assign(state, {rcFetches: 0, rcUtils: {}, rcScreens: {}, rcFail: false, rcAnswer: null, lookups: [], lookupAnswer: null, storeVersion: "1.0.0", otaChecks: 0, otaAnswer: null});
+    Object.assign(state, {storage: {}, storageHangs: false, events: [], playStatus: 200, playHtml: ""});
 });
 
 test("layout próprio (initHotUpdater → prepare): o Remote Config sai junto com a checagem de OTA; a loja, no começo do prepare", async () => {
@@ -326,5 +356,191 @@ describe("resume_config na saída do app", () => {
         await boot({});
         await setAppState("background");
         expect(state.rcFetches).toBe(1);
+    });
+});
+
+// A versão instalada do teste é a 1.0.0 (mock do expo-application).
+describe("memória da trava da loja: versão que a loja já confirmou neste aparelho", () => {
+    const remember = (local: string, store: string) => (state.storage[STORE_GATE_KEY] = JSON.stringify({local, store}));
+    const boot = async () => {
+        const {default: Utils} = await load();
+        Utils.startBootRequests(appConfig);
+        await flush();
+        const lookupsBeforePrepare = state.lookups.length;
+        let ready = false;
+        await Utils.prepare((value: boolean) => (ready = value), appConfig, appStrings);
+        expect(ready).toBe(true);
+        return {lookupsBeforePrepare};
+    };
+
+    test("a loja confirma a versão instalada: fica gravado no aparelho", async () => {
+        await boot();
+        expect((globalThis as any).adsDisabledByStoreGate).toBeUndefined();
+        expect(JSON.parse(state.storage[STORE_GATE_KEY])).toEqual({local: "1.0.0", store: "1.0.0"});
+    });
+
+    test("versão já confirmada: a abertura seguinte não consulta a loja, nem com a loja fora do ar", async () => {
+        remember("1.0.0", "1.0.0");
+        state.lookupAnswer = deferred<any>(); // se consultasse, a abertura ficaria esperando esta resposta
+        await boot();
+        expect(state.lookups).toEqual([]);
+        expect((globalThis as any).adsDisabledByStoreGate).toBeUndefined();
+        expect((globalThis as any).isAdsEnabled).toBe(true);
+    });
+
+    test("confirmada quando a loja já tinha versão mais nova que a instalada: também vale", async () => {
+        remember("1.0.0", "1.2.0");
+        await boot();
+        expect(state.lookups).toEqual([]);
+        expect((globalThis as any).adsDisabledByStoreGate).toBeUndefined();
+    });
+
+    test("app atualizado para uma versão ainda não confirmada: a memória da versão antiga não vale", async () => {
+        remember("0.9.0", "0.9.0");
+        state.storeVersion = "0.9.0"; // a loja ainda está na antiga: o build 1.0.0 é mais novo
+        const {lookupsBeforePrepare} = await boot();
+        expect(lookupsBeforePrepare).toBe(1);
+        expect((globalThis as any).adsDisabledByStoreGate).toBe(true);
+        expect(JSON.parse(state.storage[STORE_GATE_KEY])).toEqual({local: "0.9.0", store: "0.9.0"}); // nada gravado por cima
+    });
+
+    test("build mais novo que a loja: desliga e não grava", async () => {
+        state.storeVersion = "0.9.0";
+        await boot();
+        expect((globalThis as any).adsDisabledByStoreGate).toBe(true);
+        expect(state.storage[STORE_GATE_KEY]).toBeUndefined();
+    });
+
+    test("confirmação só pela válvula do Remote Config: liga na sessão e não grava", async () => {
+        state.rcUtils = {ios_store_version: "1.0.0"};
+        state.lookupAnswer = deferred<any>();
+        const {default: Utils} = await load();
+        Utils.startBootRequests(appConfig);
+        state.lookupAnswer.reject(new Error("sem rede"));
+        let ready = false;
+        await Utils.prepare((value: boolean) => (ready = value), appConfig, appStrings);
+        expect(ready).toBe(true);
+        expect((globalThis as any).adsDisabledByStoreGate).toBeUndefined();
+        expect(state.storage[STORE_GATE_KEY]).toBeUndefined();
+    });
+
+    test("memória corrompida: ignora, consulta a loja e grava de novo", async () => {
+        state.storage[STORE_GATE_KEY] = "{isto não é json";
+        const {lookupsBeforePrepare} = await boot();
+        expect(lookupsBeforePrepare).toBe(1);
+        expect((globalThis as any).adsDisabledByStoreGate).toBeUndefined();
+        expect(JSON.parse(state.storage[STORE_GATE_KEY])).toEqual({local: "1.0.0", store: "1.0.0"});
+    });
+
+    test("memória sem a versão da loja, ou com a loja mais antiga que a instalada: não vale", async () => {
+        state.storage[STORE_GATE_KEY] = JSON.stringify({local: "1.0.0"});
+        expect((await boot()).lookupsBeforePrepare).toBe(1);
+        state.lookups = [];
+        remember("1.0.0", "0.9.0");
+        expect((await boot()).lookupsBeforePrepare).toBe(1);
+    });
+
+    test("AsyncStorage pendurado: depois de 1 s a trava segue para a loja", async () => {
+        state.storageHangs = true;
+        const {default: Utils} = await load();
+        Utils.startBootRequests(appConfig);
+        await flush();
+        expect(state.lookups).toEqual([]);
+        jest.advanceTimersByTime(1000);
+        await flush();
+        expect(state.lookups.length).toBe(1);
+        let ready = false;
+        await Utils.prepare((value: boolean) => (ready = value), appConfig, appStrings);
+        expect(ready).toBe(true);
+        expect((globalThis as any).adsDisabledByStoreGate).toBeUndefined();
+    });
+
+    test("trava desligada no app.json: não lê a memória nem consulta a loja", async () => {
+        remember("1.0.0", "1.0.0");
+        const semTrava = {expo: {slug: "exemplo", plugins: [["expo-utils", {disableAdsIfBuildIsNewerThanStore: false}]]}};
+        const {default: Utils} = await load();
+        Utils.startBootRequests(semTrava);
+        let ready = false;
+        await Utils.prepare((value: boolean) => (ready = value), semTrava, appStrings);
+        expect(ready).toBe(true);
+        expect(state.lookups).toEqual([]);
+        expect((globalThis as any).adsDisabledByStoreGate).toBeUndefined();
+    });
+});
+
+describe("Android: versão lida da página da Play", () => {
+    const PLAY_URL = "https://play.google.com/store/apps/details?id=com.exemplo";
+    const bootAndroid = async (html: string, status = 200) => {
+        platform.OS = "android";
+        state.playHtml = html;
+        state.playStatus = status;
+        const {default: Utils} = await load();
+        let ready = false;
+        await Utils.prepare((value: boolean) => (ready = value), appConfig, appStrings);
+        expect(ready).toBe(true);
+        expect(state.lookups.filter((url) => url.includes("play.google.com"))).toEqual([PLAY_URL]);
+    };
+    const gateWarnings = () =>
+        state.events.filter((event) => event.name === "expo_utils_warn" && String(event.params?.message).startsWith("Store gate:")).map((event) => event.params.message);
+    const saved = () => (state.storage[STORE_GATE_KEY] ? JSON.parse(state.storage[STORE_GATE_KEY]) : undefined);
+
+    test("página com rótulo (ficha sem notas da versão): anúncios ligados", async () => {
+        await bootAndroid(PLAY_PAGE_LABEL);
+        expect((globalThis as any).adsDisabledByStoreGate).toBeUndefined();
+        expect(saved()).toEqual({local: "1.0.0", store: "1.7.1"});
+        expect(gateWarnings()).toEqual([]);
+    });
+
+    test("página por posição, ficha com notas da versão (o caso de 18/11/2026): anúncios ligados", async () => {
+        await bootAndroid(PLAY_PAGE_POSITION_NOTES);
+        expect((globalThis as any).adsDisabledByStoreGate).toBeUndefined();
+        expect((globalThis as any).isAdsEnabled).toBe(true);
+        expect(saved()).toEqual({local: "1.0.0", store: "1.2.0"});
+        expect(gateWarnings()).toEqual([]);
+    });
+
+    test("página por posição sem notas da versão: anúncios ligados", async () => {
+        await bootAndroid(PLAY_PAGE_POSITION);
+        expect((globalThis as any).adsDisabledByStoreGate).toBeUndefined();
+        expect(saved()).toEqual({local: "1.0.0", store: "1.2.1"});
+    });
+
+    test("loja com versão mais antiga que o build (em revisão): desliga, sem aviso e sem gravar", async () => {
+        await bootAndroid(PLAY_PAGE_POSITION_NOTES.replace('"1.2.0"', '"0.9.0"'));
+        expect((globalThis as any).adsDisabledByStoreGate).toBe(true);
+        expect(saved()).toBeUndefined();
+        expect(gateWarnings()).toEqual([]);
+    });
+
+    test("página abre e não traz a versão: desliga (fail-closed) e avisa no Analytics", async () => {
+        await bootAndroid(PLAY_PAGE_NO_VERSION);
+        expect((globalThis as any).adsDisabledByStoreGate).toBe(true);
+        expect(saved()).toBeUndefined();
+        expect(gateWarnings()).toEqual(["Store gate: página da Play sem versão legível (HTTP 200)"]);
+    });
+
+    test("app fora da loja (404, revisão da 1ª versão): desliga, sem aviso", async () => {
+        await bootAndroid(PLAY_PAGE_NOT_FOUND, 404);
+        expect((globalThis as any).adsDisabledByStoreGate).toBe(true);
+        expect(gateWarnings()).toEqual([]);
+    });
+
+    test("página sem versão e android_store_version no Remote Config: a válvula liga, o aviso sai e nada é gravado", async () => {
+        state.rcUtils = {android_store_version: "1.0.0"};
+        await bootAndroid(PLAY_PAGE_NO_VERSION);
+        expect((globalThis as any).adsDisabledByStoreGate).toBeUndefined();
+        expect(saved()).toBeUndefined();
+        expect(gateWarnings()).toEqual(["Store gate: página da Play sem versão legível (HTTP 200)"]);
+    });
+
+    test("versão já confirmada: não baixa a página da Play", async () => {
+        state.storage[STORE_GATE_KEY] = JSON.stringify({local: "1.0.0", store: "1.2.0"});
+        platform.OS = "android";
+        const {default: Utils} = await load();
+        let ready = false;
+        await Utils.prepare((value: boolean) => (ready = value), appConfig, appStrings);
+        expect(ready).toBe(true);
+        expect(state.lookups).toEqual([]);
+        expect((globalThis as any).adsDisabledByStoreGate).toBeUndefined();
     });
 });

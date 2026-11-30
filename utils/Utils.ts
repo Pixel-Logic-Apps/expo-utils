@@ -84,6 +84,7 @@ import {addAppLifecycleListener, APP_LIFECYCLE_MODULE, pickAppLifecycleSource} f
 import {logPushOpened, logPushReceived} from "./push-analytics";
 import {getRevenueCatStatus as classifyRevenueCatStatus, syncRcStatus, type RcStatus} from "./rc-status";
 import {showRetentionPreview} from "./retention-events";
+import {parsePlayStoreVersion, playStoreUrl} from "./play-store-version";
 
 // RNFB v22+ marca a API namespaced como deprecated. No v25 sumiram setConfigSettings/
 // setDefaults do modular; a forma web-compatible é atribuir `settings` / `defaultConfig`.
@@ -782,19 +783,71 @@ const fetchWithTimeout = (url: string, ms = 5000): Promise<Response> => {
     return fetch(url, {signal: controller.signal}).finally(() => clearTimeout(timer));
 };
 
-// Versão publicada na loja, pela rede: iTunes lookup (iOS) / página do Play Store (Android). null quando não achou.
+// Memória da trava da loja (desde a 1.5.10): a versão instalada que a LOJA já confirmou neste aparelho. Versão que já
+// esteve pública não volta a ser "mais nova que a loja", então a trava deixa de consultar a loja para ela: a página da
+// Play tem ~1,2 MB (~180 KB na rede), a consulta é aguardada na abertura e, com a rede lenta além dos 5 s, a sessão
+// ficava sem anúncio. Só resposta da própria loja é gravada: a válvula do Remote Config continua valendo sessão a
+// sessão, para um valor posto por engano não ficar preso no aparelho. App atualizado para uma versão ainda não
+// confirmada: a memória não vale e a loja é consultada de novo.
+const STORE_GATE_MEMORY_KEY = "@expo_utils_store_gate";
+// A leitura da memória entra no caminho da abertura (a trava é aguardada): com o AsyncStorage pendurado, segue para a loja.
+const STORE_GATE_MEMORY_LIMIT_MS = 1000;
+
+const readConfirmedStoreVersion = async (localVersion: string): Promise<string | null> => {
+    try {
+        const raw = await withTimeout(AsyncStorage.getItem(STORE_GATE_MEMORY_KEY), STORE_GATE_MEMORY_LIMIT_MS);
+        if (typeof raw !== "string") return null;
+        const saved = JSON.parse(raw);
+        if (saved?.local !== localVersion || typeof saved?.store !== "string") return null;
+        return compareVersions(localVersion, saved.store) <= 0 ? saved.store : null;
+    } catch {
+        return null;
+    }
+};
+
+const saveConfirmedStoreVersion = (localVersion: string, storeVersion: string): void => {
+    try {
+        AsyncStorage.setItem(STORE_GATE_MEMORY_KEY, JSON.stringify({local: localVersion, store: storeVersion})).catch(() => {});
+    } catch {}
+};
+
+// De onde veio a versão que a trava usou na sessão: a loja (rede), a memória do aparelho ou a válvula do Remote Config.
+// Sai no log da trava, para o diagnóstico não depender de adivinhar.
+type StoreVersionSource = "loja" | "memória" | "remote config";
+let storeVersionSource: StoreVersionSource | null = null;
+
+// Versão publicada na loja: a que a loja já confirmou neste aparelho (memória) ou, sem ela, a da rede — iTunes lookup
+// (iOS) / página do Play Store (Android). null quando não achou.
 // Memo: a consulta sai no começo da abertura, junto com o Remote Config e a checagem de OTA (startBootRequests), e a
 // trava da loja usa a mesma. NUNCA rejeita.
 let storeLookupPromise: Promise<string | null> | null = null;
 const lookupStoreVersion = (): Promise<string | null> => {
-    if (!storeLookupPromise) storeLookupPromise = fetchStoreVersion();
+    if (!storeLookupPromise) storeLookupPromise = resolveStoreVersion();
     return storeLookupPromise;
 };
 
-// Versão da loja para a trava: a da rede, ou o fallback do Remote Config, para a válvula pós-lançamento
+const resolveStoreVersion = async (): Promise<string | null> => {
+    const localVersion = Application.nativeApplicationVersion;
+    const remembered = localVersion ? await readConfirmedStoreVersion(localVersion) : null;
+    if (remembered) {
+        storeVersionSource = "memória";
+        return remembered;
+    }
+    const version = await fetchStoreVersion();
+    if (version) storeVersionSource = "loja";
+    return version;
+};
+
+// Versão da loja para a trava: a da memória ou da rede, ou o fallback do Remote Config, para a válvula pós-lançamento
 // (ios_store_version/android_store_version) valer até com o lookup fora do ar. Lê o Remote Config na hora, depois
 // do setupGlobalConfigs.
-const getStoreVersion = async (): Promise<string | null> => (await lookupStoreVersion()) ?? getRemoteStoreVersion();
+const getStoreVersion = async (): Promise<string | null> => {
+    const version = await lookupStoreVersion();
+    if (version) return version;
+    const remote = getRemoteStoreVersion();
+    if (remote) storeVersionSource = "remote config";
+    return remote;
+};
 
 const fetchStoreVersion = async (): Promise<string | null> => {
     try {
@@ -819,12 +872,15 @@ const fetchStoreVersion = async (): Promise<string | null> => {
         }
 
         if (Platform.OS === "android") {
-            const response = await fetchWithTimeout(
-                `https://play.google.com/store/apps/details?id=${Application.applicationId}`,
-            );
-            const html = await response.text();
-            const version = html.match(/"141":\[\[\["([^"]+)"/)?.[1];
+            const response = await fetchWithTimeout(playStoreUrl(Application.applicationId));
+            const version = parsePlayStoreVersion(await response.text());
             if (version) return version;
+            // 404 = app fora da loja (revisão da 1ª versão): esperado, sem aviso. Página que abriu e não trouxe a versão é
+            // leitura quebrada (ou versão "varia por aparelho"), e a trava vai desligar os anúncios de app publicado:
+            // o aviso vira expo_utils_warn no Analytics, para isso não passar em silêncio como em 18/11/2026.
+            if (response.status !== 404) {
+                expoUtilsWarn(`Store gate: página da Play sem versão legível (HTTP ${response.status})`);
+            }
         }
     } catch (error) {
         expoUtilsWarn("getStoreVersion:", error);
@@ -914,10 +970,11 @@ const runStoreGate = async (): Promise<boolean> => {
     }
     if (!storeVersion || compareVersions(localVersion, storeVersion) > 0) {
         disableAdsByStoreGate();
-        expoUtilsLog("Store gate: ads OFF — loja:", storeVersion, "local:", localVersion);
+        expoUtilsLog("Store gate: ads OFF — loja:", storeVersion, "local:", localVersion, "fonte:", storeVersion ? storeVersionSource : null);
         return true;
     }
-    expoUtilsLog("Store gate: ads ON — loja:", storeVersion, "local:", localVersion);
+    if (storeVersionSource === "loja") saveConfirmedStoreVersion(localVersion, storeVersion);
+    expoUtilsLog("Store gate: ads ON — loja:", storeVersion, "local:", localVersion, "fonte:", storeVersionSource);
     return false;
 };
 

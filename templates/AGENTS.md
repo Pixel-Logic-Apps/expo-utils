@@ -328,3 +328,43 @@ reimplementa nada disso.
   customer no dashboard (o ID sai no log `RC appUserID`), não o log local.
 - Sender de push: mandar `data: {push_id: "<id>"}` junto da notificação — é o que permite calcular
   a taxa de abertura por notificação (`push_opened` ÷ `push_received`).
+
+## REGRA 8 — Microsoft Clarity antes de subir (OBRIGATÓRIO)
+
+Pedido do Bruno em 20/11/2026: todo agente, antes de subir o app para a loja, cria o ID do Clarity e o põe no Remote
+Config. Nenhum build de produção vai para a loja sem `clarity_id` válido em **todo** valor do Remote Config que o app lê:
+o `utils` dentro do `settings` (condição "<app> Settings") e o `utils` das condições dos builds antigos.
+
+**Antes de pôr o ID:**
+
+- **Público menor de 18 anos ou dado sensível:** o FAQ do Clarity diz que ele não deve ser usado em app voltado a menores
+  de 18, e os termos proíbem dados de saúde, finanças e governo. Se o público-alvo da Play tiver faixa abaixo de 18, se
+  o app for Kids na Apple ou se for de saúde, finanças ou governo, avise o Bruno com esses fatos. Ligar é decisão dele,
+  por escrito, registrada no `CLAUDE.md` do app com a data. Ele decidiu ligar no Bobbie Goods v2 (16 a 17 e 18+) em
+  20/11/2026.
+- **Declarações das lojas:** o ID liga a gravação na próxima abertura, sem build e sem revisão.
+  - App Store (App Privacy): localização aproximada, interação com o produto e dados de desempenho (Analytics).
+  - Google Play (Segurança dos dados): local aproximado, interações no app e diagnóstico (Análise).
+  - Política de privacidade: citar a Microsoft.
+  - Prepare e peça ao Bruno para publicar.
+
+**Passos (manual, até o pldev ter os comandos):**
+
+1. Veja se o app já tem projeto na conta do Clarity do Bruno: `~/bin/cofre chrome abrir --perfil pessoal
+   https://clarity.microsoft.com/projects` (login pelo Google do perfil pessoal).
+2. Crie o projeto:
+   - "Adicionar novo projeto" → "Aplicativo móvel" → nome `<nome do app> <pacote>`;
+   - indústria real, nunca "Adulto e Jogos de Azar" (a 1ª da lista);
+   - não aceite "Termos adicionais" em nome do Bruno;
+   - a lista de indústria precisa de clique real: peça o foco antes.
+   O ID está no endereço `/projects/view/<id>/` e em Settings → Visão geral. Preencha o pacote e salve.
+3. Ponha o ID mudando **só** `clarity_id`, por substituição de texto, com `validateOnly`, backup e ETag, e confira que só
+   essas chaves mudaram. **PROIBIDO** usar `pldev firebase rc push` ou o salvar do `pldev firebase rc edit` para isso em app
+   com build antigo: eles sobrescrevem o `utils` dos builds antigos (no Bobbie, ligariam os anúncios da 1.1.0 do Android).
+4. Confira no painel do Clarity se chegaram sessões (de 30 min a 2 h; só Android 10+ e iOS 16+; por padrão só no Wi-Fi).
+   Sem sessão no painel, não está funcionando.
+
+**Proposta (ainda não existe; não rode):** `pldev clarity create`, `pldev firebase rc set clarity_id <id>` e `pldev clarity
+check`, este último dentro do `pldev eas build`, travando o envio sem ID. Quando existirem, esta regra passa a mandar
+rodá-los.
+

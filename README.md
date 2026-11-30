@@ -1129,19 +1129,37 @@ const adsBlocked = await Utils.disableAdsIfBuildIsNewerThanStore();
 1. Lê a versão instalada de `Application.nativeApplicationVersion`.
 2. Busca a versão publicada na loja:
     - **🍎 iOS**: iTunes lookup — tenta primeiro a storefront do usuário (`country=<regionCode>`, onde o app certamente existe, já que foi de onde ele instalou) e cai para a consulta global (storefront US)
-    - **🤖 Android**: página do app no Play Store
+    - **🤖 Android**: página do app no Play Store, lida nas duas formas em que a página escreve a versão (ver "Leitura da página da Play" abaixo)
     - **Fallback/válvula**: `ios_store_version` / `android_store_version` do Remote Config (bloco `utils`) — vale inclusive quando o lookup está fora do ar
 3. **Fail-closed**: sem versão da loja confirmada, ou com build local **maior** que a loja, desliga tudo — `global.isAdsEnabled = false`, `is_ads_enabled: false` nos remote configs globais e `global.adsDisabledByStoreGate = true`. `LoadAdsManager`, app-open e `BannerAdComponent` param de exibir ads.
+4. **Memória no aparelho (desde a 1.5.10)**: quando a **loja** confirma a versão instalada, a lib grava `{local, store}` em `@expo_utils_store_gate` (AsyncStorage) e, nas aberturas seguintes daquela versão, **não consulta mais a loja**. Versão que já esteve pública não volta a ser "mais nova que a loja". Só resposta da loja é gravada: a válvula do Remote Config continua valendo sessão a sessão. App atualizado para uma versão ainda não confirmada consulta a loja de novo.
+
+### Leitura da página da Play (Android)
+
+A página traz a versão num bloco `[[["<versão>"]],[[[<SDK alvo>]],[[[<SDK mínimo>,"<Android mínimo>"]]]]]` e o escreve de duas formas, conforme os campos da ficha que estão preenchidos:
+
+- **com rótulo**: `…,"141":[[["1.7.1"]],[[[35]],[[[24,"7.0"]]]]],"146":…`
+- **por posição**: `…,null,null,null,[[["1.2.0"]],[[[36]],[[[24,"7.0"]]]]],null,null,null,[null,[null,"<notas da versão>"]],…`
+
+Ficha com **notas da versão** ("O que há de novo") vem por posição. Até a 1.5.9 a lib só lia o rótulo: app publicado com notas da versão ficava com a leitura vazia e, pelo fail-closed, **sem anúncios no Android** (aconteceu em 18/11/2026). Desde a 1.5.10 o leitor (`utils/play-store-version.ts`) lê as duas.
+
+- Página que abre (HTTP 200) e não traz a versão — leitura quebrada, ou ficha com versão "varia por aparelho" — gera `expoUtilsWarn("Store gate: página da Play sem versão legível (HTTP 200)")`, que vira o evento `expo_utils_warn` no Analytics. App fora da loja (404) não avisa.
+- Para conferir páginas de verdade: `bun scripts/check-play-store-version.ts <pacote> [<pacote> …]`.
+- ⚠️ **App já publicado com a lib 1.5.4–1.5.9**: se a ficha da Play tiver notas da versão, ponha `android_store_version` no Remote Config assim que a versão entrar no ar, até o app sair com a 1.5.10 ou mais nova.
+
+O log da trava diz de onde veio a versão: `Store gate: ads ON — loja: 1.2.0 local: 1.2.0 fonte: loja` (`loja`, `memória` ou `remote config`).
 
 ### Comportamento
 
 | Cenário | Resultado |
 |---|---|
 | Build 1.0.1, loja 1.0.0 (review/TestFlight de update) | ads OFF |
-| Build == loja (produção normal) | ads ON |
+| Build == loja (produção normal) | ads ON; a confirmação fica gravada no aparelho |
+| Versão já confirmada pela loja neste aparelho | ads ON sem consultar a loja (até com a loja fora do ar) |
+| Android: página da Play abre e não traz a versão | ads OFF + `expo_utils_warn` (a válvula do Remote Config liga) |
 | App **não publicado** (review da 1ª versão; lookup vazio, sem chave no RC) | ads OFF |
 | App não publicado, `ios_store_version: "1.0.0"` no Remote Config | ads ON (válvula de emergência/override) |
-| Sem rede / timeout / erro no lookup | ads OFF (sem rede o AdMob não serviria mesmo) |
+| Sem rede / timeout / erro no lookup, em versão ainda não confirmada no aparelho | ads OFF (sem rede o AdMob não serviria mesmo) |
 | Dev/simulador (app não publicado) | ads OFF — em dev os ads já vêm OFF por padrão; para ver ads use o toggle do dev menu ou a chave no RC |
 
 > 💡 `global.adsDisabledByStoreGate === true` indica que foi **o gate** que bloqueou os ads (flag própria — o `prepare()` não mexe nela). Útil, por exemplo, para esconder o espaço reservado do banner na UI.
@@ -1604,15 +1622,79 @@ Configuração no bloco `utils` do Firebase Remote Config:
 
 Rastreia instalações automaticamente na primeira abertura do app. Se `trends_tracking_url` não estiver definido, usa o fallback `https://trendings.app/api`.
 
-### Microsoft Clarity
+### Microsoft Clarity (obrigatório antes de publicar)
 
-Configuração no bloco `utils` do Firebase Remote Config:
+O Clarity grava sessões em vídeo (replay) e gera mapas de calor de toque. Serve para ver onde as pessoas travam no app. A
+lib já traz a integração. Falta só o ID do projeto no Remote Config, e **todo app sai para a loja com ele** (regra do
+Bruno, 20/11/2026; ver a REGRA 8 do `templates/AGENTS.md`).
 
 ```json
 {
     "clarity_id": "seu_project_id"
 }
 ```
+
+**O que a lib faz**
+
+- Na abertura, lê `clarity_id` do bloco `utils` e chama `Clarity.initialize(id)`. O bloco fica dentro do parâmetro
+  `settings` na expo-utils 1.5 ou mais nova; nas versões antigas (1.0.x), no parâmetro `utils`.
+- `clarity_id` vazio desliga o Clarity, sem aviso.
+- Pôr o ID liga a gravação **na próxima abertura, sem build e sem revisão da loja**, em toda versão que já tem o pacote
+  `@microsoft/react-native-clarity`. Por isso as declarações das lojas vêm junto (passo 3).
+- O Clarity é iniciado sem esperar o UMP nem o ATT, com `logLevel: None`: nada aparece no logcat nem no Xcode. A lib
+  ainda não chama `Clarity.consent()` nem `setCurrentScreenName()` (estão na lista de melhorias).
+
+**Público menor de 18 anos**
+
+O FAQ do Clarity diz: "Clarity shouldn't be used on any websites/apps targeting users under the age of 18". Os termos
+também proíbem dados sensíveis (saúde, finanças, governo). Se o público-alvo da Play tiver faixa abaixo de 18, se o app
+for Kids na Apple ou se for app de saúde, finanças ou governo, avise o Bruno com esses fatos antes de pôr o ID. Ligar
+nesses casos é decisão dele, por escrito, registrada no `CLAUDE.md` do app com a data. Exemplo: no Bobbie Goods v2
+(Play: 16 a 17 e 18+) ele decidiu ligar em 20/11/2026.
+
+**Passo a passo (manual, como funciona hoje)**
+
+1. **Conferir se o app já tem projeto:** a conta do Clarity é a do Bruno (perfil "pessoal" do Chrome dele, login pelo
+   Google) e já tem projetos de outros apps. Não crie projeto duplicado.
+2. **Criar o projeto:** `~/bin/cofre chrome abrir --perfil pessoal https://clarity.microsoft.com/projects` → "Adicionar
+   novo projeto" → "Aplicativo móvel".
+   - **Nome:** `<nome do app> <pacote>`, por exemplo `Bobbie Goods v2 com.doodlegoodsdrawer.app`.
+   - **Indústria de aplicação:** obrigatória. Escolha a real (ex.: Entretenimento) e nunca "Adulto e Jogos de Azar",
+     que é a 1ª da lista. Algumas indústrias abrem os "Termos adicionais" de dados sensíveis, com cláusula de
+     indenização: não aceite em nome do Bruno.
+   - A lista de indústria só abre com clique real na janela. Pela Acessibilidade ela não abre, e é preciso pedir ao
+     Bruno para pegar o foco uns segundos.
+   - **ID:** aparece no endereço (`/projects/view/<id>/gettingstarted`) e em Settings → Visão geral ("Código do
+     projeto"). São 10 caracteres, letras minúsculas e números. Preencha também "Nome do pacote/ID do pacote" e salve.
+   - **Plataformas:** um projeto serve Android e iOS.
+3. **Declarações:**
+   - App Store (App Privacy): localização aproximada, interação com o produto e dados de desempenho, com finalidade
+     Analytics.
+   - Google Play (Segurança dos dados): local aproximado, interações no app e diagnóstico, com finalidade Análise.
+   - Política de privacidade: os termos pedem citar que a Microsoft coleta dados, inclusive para o Microsoft
+     Advertising.
+   - Publicar declaração em loja é com o Bruno.
+4. **Pôr o ID no Remote Config, mudando só a chave `clarity_id`** em todo valor que o app lê:
+   - o `utils` dentro do `settings`, condição "<app> Settings";
+   - o parâmetro `utils` das condições dos builds antigos.
+   Faça por substituição de texto com validação (`validateOnly`), backup do template e ETag, conferindo depois que só
+   essas chaves mudaram. **Nunca pelo `pldev firebase rc push` nem pelo salvar do `pldev firebase rc edit`** em app que
+   tem build antigo: eles copiam o bloco da versão nova por cima do `utils` dos builds antigos. No Bobbie Goods isso
+   ligaria os anúncios da 1.1.0 do Android.
+5. **Conferir no destino:**
+   - As gravações aparecem no painel de 30 min a 2 h depois.
+   - Só gravam Android 10+ e iOS 16+ e, por padrão, só enviam no Wi-Fi. A rede móvel se libera em Settings →
+     Configuração.
+   - Anúncios do AdMob não aparecem na reprodução. A gravação fica 30 dias.
+   - Só diga que funciona depois de ver sessão no painel.
+
+**Proposta (ainda não existe; não rode):** automatizar os passos 1, 2, 4 e 5 no pldev, de forma semiautomática.
+- `pldev clarity create`: abre o painel, a pessoa cria o projeto e o pldev pega e valida o ID.
+- `pldev firebase rc set clarity_id <id>`: troca só essa chave, com backup, `validateOnly` e ETag.
+- `pldev clarity check`: trava o `pldev eas build` sem ID.
+- O plugin passa a exigir `["expo-utils", {"clarity": "ativo"}]` no build de produção.
+A criação 100% automática foi descartada: não há API oficial para criar projeto, e usar a API interna do painel vai
+contra os §5(a) e §5(b) dos termos. Quando os comandos existirem, esta seção muda.
 
 ## 🔧 Dependências e Compatibilidade
 

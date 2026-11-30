@@ -116,6 +116,17 @@ em SDK de terceiro, leia o fonte de verdade (os `Pods/` e AARs dos apps locais),
   FCM); product id com `:` (`assinatura:basePlan`) = Google Play.
 
 
+## Microsoft Clarity (OBRIGATORIO em todo app antes de publicar)
+
+- Regra do Bruno (20/11/2026): todo app sai para a loja com `clarity_id` no Remote Config. O texto para os apps é a
+  REGRA 8 do `templates/AGENTS.md`; o passo a passo está no README, seção "Microsoft Clarity".
+- A lib lê `clarity_id` do bloco `utils` (`setupClarity` em `utils/Utils.ts`, com `logLevel: None`). Mudou a leitura ou
+  as opções → atualize o README, a REGRA 8 e o playbook na mesma tarefa.
+- O `templates/AGENTS.md` só é copiado para app que ainda não tem AGENTS.md. Os apps antigos não recebem a REGRA 8 sozinhos.
+  Proposta, sem fazer: um bloco marcado no `install.js`, como o do `--policy-checks`.
+- Público menor de 18 ou dado sensível (saúde, finanças, governo): o Clarity diz que não deve ser usado. Ligar é decisão
+  escrita do Bruno.
+
 ## Cross-promo (OBRIGATORIO em todo app)
 
 - Todo app do portfólio deve ter cross-promo implementado em algum lugar (home, resultado, histórico, settings…). Sem exceção.
@@ -527,6 +538,8 @@ These flags suppress console output from expo-utils in production (read at **run
 
 Another **runtime** flag (default **on** since 1.5.4; opt-out with `disableAdsIfBuildIsNewerThanStore: false`, until 1.5.3 it was opt-in): `prepare()` runs the store-version ads gate. **Fail-closed**: ads stay on only with a CONFIRMED store version and local build <= store — a build newer than the store (App Review/TestFlight), an app not yet published (first-version review: iTunes lookup returns `resultCount: 0`), network errors and the 5s timeout all turn ads OFF (`global.isAdsEnabled = false`, `is_ads_enabled: false` in the global remote configs, plus the gate-owned `global.adsDisabledByStoreGate = true`, which `prepare()` never touches). Store version: iTunes lookup (user's storefront via `regionCode` first, then global/US — without `country` the lookup hits the US storefront and an app published only elsewhere would look unpublished) / Play Store page (Android), with `ios_store_version`/`android_store_version` from Remote Config as the post-launch override valve (`getStoreVersion` never rejects, so the valve works even when the lookup is down). The gate is **awaited** inside `prepare()` — after `setupGlobalConfigs` (which resets/overwrites the ad globals, so an app-side gate racing the boot gets clobbered) and before `setAppIsReady(true)` — because `banner-ad.tsx` reads `global.isAdsEnabled` **once on mount** and `ExpoUtilsLayout` children mount as soon as `appIsReady` flips; awaiting guarantees banners mount after the verdict. Memoized (once per session, StrictMode-safe); returns `Promise<boolean>` (true = ads blocked). Also callable manually, always **after** `prepare()`.
 
+**Store gate since 1.5.10 (reading and memory; still fail-closed).** (1) The Play page is read by `utils/play-store-version.ts` (leaf module, no imports), which handles the two ways the page writes the version block `[[["<version>"]],[[[<targetSdk>]],[[[<minSdk>,"<minAndroid>"]]]]]`: keyed (`…,"141":[[["1.7.1"]],…`) and positional (`…,null,null,null,[[["1.2.0"]],…`). Which one the page uses depends on the listing fields that are filled; a listing with **release notes** (field 145) comes positional. Up to 1.5.9 the lib only read the keyed form: on 18/11/2026 Bobbie Goods 1.2.0 went live with release notes, the lookup returned `null` and the gate turned ads off for every Android user until `android_store_version` was set in Remote Config (measured that day on 22 apps: keyed form in 9, none of the 12 with release notes; the block in all 22). A page that opens (200) without a readable version (broken reader, or a "varies with device" listing, whose field 141 is `[[null,[]],…]`) calls `expoUtilsWarn("Store gate: página da Play sem versão legível (HTTP …)")` → `expo_utils_warn`; a 404 (app not in the store) doesn't. Check live pages with `bun scripts/check-play-store-version.ts <package…>` (needs network, not in `run.sh`); if Google changes the page, fix the leaf module and `tests/helpers/play-store-fixtures.ts` (real excerpts). (2) Device memory: when the STORE confirms the installed version, `runStoreGate` saves `{local, store}` in AsyncStorage `@expo_utils_store_gate`, and later launches of that version skip the lookup (`resolveStoreVersion` reads the memory first, bounded to 1s; the Play page is ~1.2 MB, ~180 KB on the wire, awaited at boot, and a slow network past the 5s timeout used to cost the session's ads). Only store answers are saved: the Remote Config valve stays per session, so a value set by mistake never sticks to a device; an app updated to a version not confirmed yet looks the store up again. The gate log ends with `fonte: loja|memória|remote config`. **Do not make the gate fail-open on your own**: on 18/11/2026 the owner approved the reader and the memory and did not approve "no answer from the store keeps ads on". Tests: `tests/play-store-version.test.ts`, `tests/boot-requests.test.ts`.
+
 The same config plugin (`app.plugin.js`) also injects all SKAdNetwork IDs (`data/skadnetwork_ids.json`) into the iOS `Info.plist` at **prebuild** via `withInfoPlist`, so the ~160 IDs no longer need to live in `app.json`. The merge is case-insensitive and preserves any custom `SKAdNetworkItems` already present. The plugin is wrapped in `createRunOncePlugin` to avoid double-application. Just keep `["expo-utils", { ... }]` in the `plugins` array.
 
 By default the same plugin also hides the `expo-dev-menu` onboarding overlay **and** the floating action button (FAB) in **DEBUG** dev builds, by injecting flags into native boot at **prebuild** (tag `skip-devmenu-onboarding`, via `mergeContents`): iOS `AppDelegate.swift` (`#if DEBUG` → `UserDefaults.standard.set(true, "EXDevMenuIsOnboardingFinished")` + `set(false, "EXDevMenuShowFloatingActionButton")`) with `withAppDelegate`; Android `MainApplication.kt` (`if (BuildConfig.DEBUG)` → SharedPreferences `expo.modules.devmenu.sharedpreferences`, `isOnboardingFinished=true` / `showFab=false`) with `withMainApplication`. It runs before the first frame, so neither overlay nor FAB ever appears; inert in release (compiled out). The FAB only shows once onboarding is finished, so both flags are set together. Opt out with `["expo-utils", { "skipDevMenuOnboarding": false }]` — this option is read at **prebuild** (unlike `disableWarnings`/`disableLogs`, read at runtime).
@@ -716,9 +729,12 @@ Hard-won lessons from debugging consumer apps — they affect anyone integrating
   arquivo por geracao), o instalador (`install-ios-build.test.ts`: `--fix-ios-build` por major do RNFB; `install-hot-updater.test.ts`:
   passo de dependencias, geracao, plugin, `.env`, `Strings.ts`; o `chalk` e mockado em `tests/helpers/chalk-mock.ts`) e as decisoes
   do plugin pela versao instalada (`plugin-versions.test.ts`: `$RNFirebaseDisableSPM` e o `compat` do Pangle) e as regras do R8 no
-  `proguard-rules.pro` (`plugin-r8-keep-rules.test.ts`, com o `generateCode` real). Tudo roda sem
-  node_modules; `bun install` na raiz so serve ao `tsc` (devDependencies no SDK 58). `scripts/check-mediation-poms.js` precisa de rede
-  e NAO roda no `run.sh`.
+  `proguard-rules.pro` (`plugin-r8-keep-rules.test.ts`, com o `generateCode` real), e a trava da loja: o leitor da pagina da Play
+  (`play-store-version.test.ts`, com trechos reais da pagina nas duas formas em `tests/helpers/play-store-fixtures.ts`) e a memoria da
+  versao confirmada + o caminho do Android (`boot-requests.test.ts`, que troca a plataforma pelo objeto `platform`). Tudo roda sem
+  node_modules, menos `plugin-mediation-sdk-check` e `plugin-r8-keep-rules`, que usam o `@expo/config-plugins` de verdade; `bun install`
+  na raiz serve a eles e ao `tsc` (devDependencies no SDK 58). `scripts/check-mediation-poms.js` e `scripts/check-play-store-version.ts`
+  precisam de rede e NAO rodam no `run.sh`.
 - Typecheck: o Metro NAO checa tipos e o pacote distribui `.ts`/`.tsx` — rode `tsc` contra os `node_modules`
   de apps host reais, de preferencia com versoes diferentes do RNFB (24, 25 e 26 tipam `logEvent` diferente) e
   as duas geracoes do Hot Updater (SDK 57 + v0, SDK 58 + v1).

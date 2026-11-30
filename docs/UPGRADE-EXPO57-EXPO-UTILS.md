@@ -1296,6 +1296,21 @@ abrir. A lib já trata as duas gerações (seção 2.4).
   código do app.
 - Review local do app pode coexistir com overlay da lib — controle via `review_type` no RC para não double-prompt
 - `global.isAdsEnabled` / store gate: ligado por padrão desde a 1.5.4 (desliga com `disableAdsIfBuildIsNewerThanStore: false`); ads desligam em build mais nova que a loja
+- **Microsoft Clarity obrigatório antes de publicar (regra de 20/11/2026):**
+  - Todo app sai para a loja com `clarity_id` no Remote Config, em todo valor que o app lê: o `utils` do `settings` e o
+    `utils` dos builds antigos.
+  - O passo a passo está no README (seção "Microsoft Clarity") e na REGRA 8 do `templates/AGENTS.md`.
+  - Apps já migrados não recebem a REGRA 8 sozinhos: copie o bloco para o AGENTS.md do app.
+  - Público menor de 18 ou dado sensível: só com decisão escrita do Bruno.
+  - Nunca ponha o ID pelo `pldev firebase rc push` nem pelo salvar do `rc edit` em app com build antigo.
+- **Store gate no Android com notas da versão (armadilha de 18/11/2026):** com a lib 1.5.4–1.5.9, app publicado na Play **com
+  notas da versão** ("O que há de novo") fica **sem anúncios no Android**: a página da Play escreve a versão de outra forma
+  quando a ficha tem notas, a leitura da lib dá vazio e a trava é fail-closed (Bobbie Goods 1.2.0). Enquanto o app não sair
+  com a 1.5.10+, ponha `android_store_version` no Remote Config (bloco `utils`) assim que a versão entrar no ar, e confira no
+  logcat do build da loja a linha `Store gate: ads ON`. A 1.5.10 lê as duas formas da página, grava no aparelho a versão que
+  a loja confirmou (`@expo_utils_store_gate`; as aberturas seguintes não consultam a loja) e avisa por `expo_utils_warn`
+  quando a página abre sem versão legível. Conferir a página de um app: `bun scripts/check-play-store-version.ts <pacote>`.
+  Nada muda no código do app.
 - `safe-banner-ad` (1.5.6): reserva o espaço enquanto carrega e sai da árvore se a 1ª carga não tiver anúncio; depois do
   1º anúncio, falha de refresh é ignorada. Espaço em volta do banner (padding/margin) posto pelo app por fora do componente
   continua na tela mesmo sem anúncio. Não use a 1.5.5 (altura 0 até carregar: o anúncio entrava empurrando o conteúdo)

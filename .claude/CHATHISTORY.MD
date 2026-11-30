@@ -3299,3 +3299,48 @@ Ainda 1.5.8 no package.json; nada enviado; sem etiqueta.
 
 ### Versão
 1.5.9 no package.json, etiqueta `v1.5.9` no GitHub.
+
+## 2026-11-18 — 1.5.10 (SEM commit): a trava da loja lê as duas formas da página da Play e lembra a versão confirmada
+
+### Pedido
+O Bobbie Goods v2 1.2.0 (lib 1.5.8) entrou no ar na Play em 18/11 sem anúncios no Android. O Bruno: "Testei agora o app ta sem ads no Android na loja acabei de baixar" e, depois da correção pelo Remote Config, "Qual a solução pro problema da trava? Preciso de uma solução que ele nunca mais aconteça". Propus três mudanças na lib. Resposta dele: "Pode fazer a 1 e 3. N tem um outro jeito de saber?".
+
+- **Aprovadas:** (1) ler a versão da Play nas duas formas da página; (3) lembrar no aparelho a versão que a loja já confirmou.
+- **Não aprovada:** (2) "sem resposta da loja, não desliga". A trava continua fail-closed. Não mudar isso por conta própria.
+
+### Causa (medida em 18/11)
+- A página da Play escreve o bloco da versão de duas formas, conforme os campos da ficha preenchidos: com rótulo (`"141":[[["1.7.1"]],…`) ou por posição (`…,null,null,null,[[["1.2.0"]],[[[36]],[[[24,"7.0"]]]]],…`). A lib só lia o rótulo.
+- Ficha com notas da versão (campo 145) vem por posição. A 1.1.0 do Bobbie v2 não tinha notas e era lida ("loja: 1.1.0" de manhã); a 1.2.0 entrou com notas e a leitura passou a dar `null`. Pelo fail-closed, anúncios desligados para todo o Android da 1.2.0.
+- Em 22 apps com versão na página: 12 com notas, todos por posição (a lib lia 0); 9 com rótulo, sem notas (lia 9); 1 por posição sem notas (FakeIt, campo 149 preenchido). App com versão "varia por aparelho" traz o campo 141 sem a versão; app fora da loja responde 404.
+- Correção imediata no app: `android_store_version = "1.2.0"` no Remote Config (v82 do `raimundaapps`), com o OK do Bruno.
+
+### O que foi feito
+- `utils/play-store-version.ts` (novo, módulo-folha): `parsePlayStoreVersion(html)` tenta o rótulo e depois o bloco `[[["<versão>"]],[[[<SDK alvo>]],[[[<SDK mínimo>,"<Android mínimo>"]]]]]`; `playStoreUrl(id)`.
+- `utils/Utils.ts`:
+  - `fetchStoreVersion` (Android) usa o leitor novo. Página que abre e não traz a versão chama `expoUtilsWarn("Store gate: página da Play sem versão legível (HTTP …)")`, que vira `expo_utils_warn`; 404 não avisa.
+  - Memória: quando a LOJA confirma a versão instalada, `runStoreGate` grava `{local, store}` em `@expo_utils_store_gate` (AsyncStorage). `resolveStoreVersion` lê a memória antes de ir à rede (limite de 1 s) e, com a versão instalada já confirmada, não consulta a loja. Confirmação pela válvula do Remote Config não é gravada.
+  - O log da trava ganhou `fonte: loja | memória | remote config`.
+- `scripts/check-play-store-version.ts` (novo): `bun scripts/check-play-store-version.ts <pacote…>` lê as páginas de verdade com o leitor da lib; sai com 1 se um app publicado vier sem versão legível.
+- Testes: `tests/play-store-version.test.ts` (9, com trechos reais das páginas em `tests/helpers/play-store-fixtures.ts`) e 18 casos novos em `tests/boot-requests.test.ts` (memória; Android nas duas formas, 404, página sem versão, válvula).
+- Docs: README (seção da trava), AGENTS.md (parágrafo da trava e lista de testes), guia de upgrade (armadilha das notas da versão com a 1.5.4–1.5.9) e `docs/ANALYTICS-EVENTS.md` (mensagem do `expo_utils_warn`).
+
+Fora do que ele pediu, e fácil de tirar: a fonte no log, o aviso `expo_utils_warn` e o roteiro de conferência.
+
+### Verificação
+- `./tests/run.sh`: TODOS OS TESTES PASSARAM, 715 em 43 arquivos (com o `node_modules` da main ligado por symlink; sem ele os dois testes de plugin falham por falta do `@expo/config-plugins`, como na main).
+- Três mutações derrubam os testes novos: leitor só com o rótulo (6 falhas), memória nunca lida (4), gravar também a confirmação do Remote Config (2).
+- `tsc` com as dependências do Bobbie v2 (SDK 58, TypeScript 6.0.3): 0 erros antes e depois.
+- Roteiro de conferência em 22 apps publicados: versão lida nos 22 (a 1.5.9 lia 9).
+- Emulador Android (`BobbieFraco`), APK do build 12 do Bobbie v2 com o JavaScript trocado (lib 1.5.8 + estas mudanças; a válvula do Remote Config ignorada só no pacote de teste): 1ª abertura com dados limpos `Store gate: ads ON — loja: 1.2.0 local: 1.2.0 fonte: loja`; 2ª abertura `fonte: memória`, com anúncio de teste na tela; 3ª em modo avião `fonte: memória`; 4ª com rede `fonte: memória`. Nenhuma falha fatal. Roteiros em `~/Downloads/claude/bobbie/trava-1811/` (`montar-teste-trava.sh`, `remendo-trava.py`).
+- **Não testado:** iOS em aparelho ou simulador (a memória é o mesmo código e os testes de unidade rodam no caminho do iOS); aparelho físico; build de loja; tempo da leitura em aparelho fraco.
+
+### Efeito nos apps
+- Vale em cada app a partir da versão que sair com a 1.5.10. Nada muda no código do app.
+- App já na loja com a 1.5.4–1.5.9 e notas da versão na ficha continua precisando de `android_store_version` no Remote Config.
+- Projetos com a trava ligada cuja página hoje só é lida por não ter notas: expo-eleicao, expo-eleicoes-v2, expo-urna-v2, expo-bobbie-goods (1.8.0, lib 1.5.7), expo-resultado.
+
+### "Outro jeito de saber" (pergunta dele)
+No Android não há fonte oficial de "versão X está no ar": a API de desenvolvedor da Play só tem os estados rascunho, em andamento, pausada e concluída (a 1.2.0 aparecia como concluída logo depois do envio), e a API de atualização dentro do app só responde se existe versão mais nova que a instalada. Proposto a ele, sem fazer: um vigia central (leitura da página fora dos apps, que grava `android_store_version` sozinho e avisa por e-mail quando não consegue ler).
+
+### Versão
+1.5.10 no `package.json` da cópia de trabalho `~/Downloads/claude/bobbie/trava-1811/expo-utils` (ramo `trava-loja-leitura-e-memoria`, a partir da `207b46f`). **Sem commit, sem etiqueta, sem push**: esperando o Bruno.
