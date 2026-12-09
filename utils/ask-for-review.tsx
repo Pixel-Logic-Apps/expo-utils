@@ -12,6 +12,7 @@ import {
     Alert,
     DeviceEventEmitter,
     Easing,
+    Linking,
     Platform,
     StatusBar,
     useWindowDimensions
@@ -22,7 +23,7 @@ import * as StoreReview from "expo-store-review";
 import * as Application from "expo-application";
 import Constants from "expo-constants";
 import {getLocales} from "expo-localization";
-import {expoUtilsLog} from "./Utils";
+import Utils, {expoUtilsLog} from "./Utils";
 import {logUtilsEvent} from "./analytics";
 import {ReviewTutorial, ReviewTutorialParams} from "./review-tutorial";
 import type {ReviewStyle} from "./types";
@@ -70,8 +71,21 @@ interface AskForReviewTexts {
     rateNow: string;
 }
 
+/** `review_type` do Remote Config; sem ele, o pedido nativo direto. */
+const currentReviewType = (): string => global.remoteConfigUtils?.review_type || "store-review";
+
 /**
- * Dispara o pedido de review (store-review / popup / dialog via RC `review_type`).
+ * `review_type: "popup-store"`: o "Avaliar agora" do popup abre a página do app na loja em vez do pedido nativo
+ * (que a loja pode não mostrar: cota, conta que já avaliou, app instalado fora da loja).
+ */
+export const popupOpensStore = (reviewType: string = currentReviewType()) => reviewType === "popup-store";
+
+/** O tutorial animado ensina o caminho na Play Store: só no Android e só no popup que leva à loja. */
+export const popupShowsTutorial = (reviewType: string = currentReviewType()) =>
+    Platform.OS === "android" && popupOpensStore(reviewType);
+
+/**
+ * Dispara o pedido de review (store-review / popup / popup-store / dialog via RC `review_type`).
  * @param showDelay ms antes de aparecer. Se omitido, usa RC `review_show_delay` (default 0).
  * Não confundir com o `delay` do overlay / `review_type_delay` (botão "Agora não").
  */
@@ -90,16 +104,16 @@ export async function askForReview(texts?: AskForReviewTexts, image?: any, showD
             await new Promise((r) => setTimeout(r, delayMs));
         }
 
-        const reviewType = global.remoteConfigUtils?.review_type || "store-review";
+        const reviewType = currentReviewType();
         expoUtilsLog("reviewType", reviewType);
         // Funil do review: review_request → review_prompt_show → review_prompt_action →
         // review_store_requested. O prompt NATIVO da loja não devolve resultado (nem se
         // apareceu), então o funil mede até o pedido — o que vem depois é da loja.
         logUtilsEvent("review_request", {type: reviewType, show_delay_ms: delayMs});
         if (reviewType === "store-review") {
-            logUtilsEvent("review_store_requested", {origin: "store-review"});
+            logUtilsEvent("review_store_requested", {origin: "store-review", target: "native"});
             await StoreReview.requestReview();
-        } else if (reviewType === "popup") {
+        } else if (reviewType === "popup" || reviewType === "popup-store") {
             AskForReviewEvents.showPopup();
         } else {
             // Use provided texts, or fallback to global texts, or return if neither exists
@@ -127,12 +141,38 @@ export async function askForReview(texts?: AskForReviewTexts, image?: any, showD
     }
 }
 
-// Função auxiliar para marcar como avaliado e fazer review.
-// `origin` só alimenta a telemetria: de onde veio o pedido à loja (popup | dialog | manual).
-export async function handleReviewSubmission(origin: string = "manual") {
+/**
+ * Página do app na loja. Android: o link https da Play, e não o `market://` do `Utils.openReviewURL`: o https é verificado
+ * (App Links) e abre direto no app da Play, enquanto o `market://` é um intent implícito que, em Xiaomi/Redmi/POCO e
+ * Huawei, pode cair no GetApps ou na AppGallery (ou no seletor de apps). Sem `showAllReviews`: a página do app é a que tem
+ * o "Avaliar este app". iOS: `Utils.openReviewURL` (App Store direto em "Escrever avaliação"). `false` = não abriu.
+ */
+async function openStorePage(): Promise<boolean> {
+    if (Platform.OS !== "android") return Utils.openReviewURL();
+    const packageName = Application.applicationId;
+    if (!packageName) return false;
+    try {
+        await Linking.openURL(`https://play.google.com/store/apps/details?id=${packageName}`);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * Marca como avaliado e leva à avaliação. `origin` só alimenta a telemetria: de onde veio o pedido à loja
+ * (popup | dialog | manual). Com `openStore` abre a página do app na loja (Android: Play; iOS: App Store em
+ * "Escrever avaliação"); se ela não abrir (sem loja no aparelho, sem o ID da App Store), cai no pedido nativo.
+ * Sem `openStore`, o pedido nativo, como sempre foi.
+ */
+export async function handleReviewSubmission(origin: string = "manual", {openStore = false}: {openStore?: boolean} = {}) {
     try {
         await AsyncStorage.setItem("@user_rated", "true");
-        logUtilsEvent("review_store_requested", {origin});
+        if (openStore && (await openStorePage())) {
+            logUtilsEvent("review_store_requested", {origin, target: "store_page"});
+            return;
+        }
+        logUtilsEvent("review_store_requested", {origin, target: "native"});
         await StoreReview.requestReview();
     } catch (err) {
         // console.log("Error submitting review:", err);
@@ -156,10 +196,10 @@ interface AskForReviewOverlayProps {
     onClose: () => void;
     image?: any; // Optional image source - uses default if not provided
     /**
-     * Mostra o tutorial animado da Play Store no lugar da imagem estática.
-     * `true` usa os defaults; um objeto permite customizar (nome do app, ícone, usuário,
-     * locale, cor de destaque...). Só faz sentido no Android — no iOS o fluxo é o
-     * SKStoreReviewController nativo. Requer `react-native-webview`.
+     * Ajustes do tutorial animado da Play Store. Quem liga o tutorial é o Remote Config: ele aparece no lugar da
+     * imagem só com `review_type: "popup-store"` e só no Android (é o caminho na Play que o botão abre).
+     * Um objeto customiza (nome do app, ícone, usuário, locale, cor de destaque, timings...); `false` mantém a
+     * imagem mesmo no `popup-store`; `true` ou omitido = padrão. Requer `react-native-webview`.
      */
     tutorial?: boolean | Partial<ReviewTutorialParams>;
     /**
@@ -642,6 +682,15 @@ const AskForReviewOverlay: React.FC<AskForReviewOverlayProps> = ({
     const [remainingTime, setRemainingTime] = React.useState(0);
     const shownAt = useRef(0);
 
+    // Resolvido no render, como o layout: o RC já está carregado quando o overlay abre. `popup-store` = o botão abre
+    // a página do app na loja e, no Android, o card mostra o tutorial desse caminho (a prop só ajusta ou desliga).
+    const opensStore = popupOpensStore();
+    const showTutorial = popupShowsTutorial() && tutorial !== false;
+    // `type` dos eventos do card: separa no GA4 o popup que leva à loja do que chama o nativo.
+    const popupType = opensStore ? "popup-store" : "popup";
+    // Toque duplo durante a saída (180 ms, o card ainda tocável) abria a loja duas vezes no `popup-store`.
+    const rateTapped = useRef(false);
+
     // Use provided colors or fall back to defaults
     const displayColors = colors || DEFAULT_COLORS;
 
@@ -677,7 +726,8 @@ const AskForReviewOverlay: React.FC<AskForReviewOverlayProps> = ({
         if (visible) {
             // `style` é o que permite comparar os layouts do review_style (Remote Config / A/B).
             shownAt.current = Date.now();
-            logUtilsEvent("review_prompt_show", {type: "popup", style: resolveVariant(variant), tutorial: Boolean(tutorial), not_now_delay_ms: delay});
+            rateTapped.current = false;
+            logUtilsEvent("review_prompt_show", {type: popupType, style: resolveVariant(variant), tutorial: showTutorial, opens_store: opensStore, not_now_delay_ms: delay});
             backdrop.setValue(0);
             cardScale.setValue(layout.morphs ? 0.95 : 1);
             cardTranslateY.setValue(layout.slideDistance);
@@ -772,13 +822,15 @@ const AskForReviewOverlay: React.FC<AskForReviewOverlayProps> = ({
     };
 
     const logAction = (action: "rate" | "later", source: string) =>
-        logUtilsEvent("review_prompt_action", {type: "popup", style: resolveVariant(variant), action, source, time_ms: Date.now() - shownAt.current});
+        logUtilsEvent("review_prompt_action", {type: popupType, style: resolveVariant(variant), action, source, time_ms: Date.now() - shownAt.current});
 
     const handleRateNow = async () => {
+        if (rateTapped.current) return;
+        rateTapped.current = true;
         logAction("rate", "button");
         animateOut(async () => {
             onClose();
-            await handleReviewSubmission("popup");
+            await handleReviewSubmission("popup", {openStore: opensStore});
         });
     };
 
@@ -865,7 +917,7 @@ const AskForReviewOverlay: React.FC<AskForReviewOverlayProps> = ({
                             )}
 
                             <View style={[styles.image, layout.mediaStyle, styles.mediaHost]}>
-                            {tutorial ? (
+                            {showTutorial ? (
                                 <ReviewTutorial
                                     style={styles.fullFlex}
                                     borderRadius={0}

@@ -903,7 +903,6 @@ Para preencher o `cross_promo` (e o `promotional` do bloco `utils`) sem digitar 
   "review_type_delay": 0,
   "review_show_delay": 0,
   "review_style": "bottomsheet",
-  "review_tutorial_enabled": false,
   "repeat_ads_count": 3,
   "ad_blocklist": [],
   "promotional": { "enabled": false },
@@ -1001,9 +1000,10 @@ acompanha rotação e split-screen; é uma constante só, em `utils/ask-for-revi
 Com 1/3 sobravam só 93dp pra mídia e o tutorial ficava 165×93; com metade sobram 246dp e ele
 encosta nas duas bordas (412×232 num aparelho de 922dp).
 
-### 5.4.1 Tutorial animado da Play Store (`review_tutorial_enabled`)
+### 5.4.1 Tutorial animado da Play Store (`review_type: "popup-store"`)
 
-O `AskForReviewOverlay` aceita a prop `tutorial`, que troca a imagem estática do card por um
+Com `review_type: "popup-store"` no Remote Config (1.5.10+), o "Avaliar agora" do `AskForReviewOverlay`
+abre a página do app na loja em vez do pedido nativo e, **no Android**, o card troca a imagem estática por um
 tutorial animado de 21,85 s por padrão mostrando o caminho até a avaliação na Play Store. Ele é renderizado
 como HTML/CSS/JS numa WebView, então **nome do app, ícone, nome do usuário, idioma, cor de
 destaque e relógio são parâmetros** — nada fica queimado num arquivo de mídia.
@@ -1014,9 +1014,16 @@ import AskForReviewOverlay from "expo-utils/utils/ask-for-review";
 <AskForReviewOverlay
     visible={visible}
     onClose={close}
-    tutorial={Platform.OS === "android"}
 />
 ```
+
+Quem liga é o RC, não o app: o tutorial ensina o caminho na Play, então só aparece quando o botão leva para lá.
+No Android o botão abre o link https da Play (`play.google.com/store/apps/details?id=…`), que o Android entrega
+direto ao app da Play (App Links); o `market://` do `Utils.openReviewURL` é intent implícito e, em Xiaomi/Redmi/POCO
+e Huawei, pode cair no GetApps ou na AppGallery. No iOS o `popup-store` mantém a imagem e abre a App Store em
+"Escrever avaliação". A prop `tutorial` só ajusta
+(objeto) ou desliga (`false`) a animação. Lib anterior à 1.5.10 trata `popup-store` como `dialog` (o alerta do
+sistema): publique o valor só na condição das versões do app com a 1.5.10 ou mais nova.
 
 Customizando:
 
@@ -1044,8 +1051,8 @@ Pontos de atenção:
   webview instalado passa a precisar dele**, mesmo sem ligar o tutorial (é o comportamento que
   o AGENTS.md pede: dependência ausente falha no bundle, não escondida em runtime). Rode
   `bunx expo-utils-install` para instalar os peers que faltam.
-- **Só faz sentido no Android.** No iOS o fluxo de avaliação é o `SKStoreReviewController`
-  nativo, sem esse caminho pela loja.
+- **Só no Android.** No iOS o `popup-store` mostra a imagem e abre a App Store direto em "Escrever avaliação"
+  (`Utils.openReviewURL`); o `popup` segue com o `SKStoreReviewController` nativo.
 - Desenhado para o aspecto **1,775:1** — é o mesmo do slot de mídia do overlay
   (`width: "100%", height: 200`).
 - Os rótulos da própria Play Store (`Gerenciar apps e dispositivos`, `Notas e avaliações`,

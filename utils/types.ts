@@ -278,8 +278,17 @@ export type RetentionConfig = {
     reminder_hours?: number;
 };
 
-/** Como o app pede a avaliação (`review_type`). */
-export type ReviewType = "store-review" | "popup" | "dialog";
+/**
+ * Como o app pede a avaliação (`review_type`).
+ * - `store-review`: o pedido nativo da loja, direto.
+ * - `popup`: o AskForReviewOverlay com a imagem; "Avaliar agora" chama o pedido nativo.
+ * - `popup-store`: o AskForReviewOverlay; "Avaliar agora" abre a página do app na loja. No Android o card mostra o
+ *   tutorial animado de como avaliar na Play (requer `react-native-webview`); no iOS fica a imagem e a App Store abre
+ *   em "Escrever avaliação". Lib anterior à 1.5.10 trata este valor como `dialog`: só publique para versões do app
+ *   com a 1.5.10 ou mais nova.
+ * - `dialog`: o alerta do sistema; "Avaliar agora" chama o pedido nativo.
+ */
+export type ReviewType = "store-review" | "popup" | "popup-store" | "dialog";
 
 /** O que a volta ao app faz com o Remote Config (`resume_config`; regra em utils/resume-config.ts). */
 export type ResumeConfig = "off" | "on_leave";
@@ -426,7 +435,9 @@ export interface RemoteConfigUtilsType {
      */
     android_store_version?: string;
     /**
-     * Como o app pede a avaliação.
+     * Como o app pede a avaliação: `store-review` (nativo direto), `popup` (card; o botão chama o nativo),
+     * `popup-store` (card; o botão abre a página do app na loja, com o tutorial da Play no Android; só a partir
+     * da 1.5.10) ou `dialog` (alerta do sistema). Detalhes em `ReviewType`.
      * @section Avaliação
      * @label Tipo
      * @default store-review
@@ -455,17 +466,8 @@ export interface RemoteConfigUtilsType {
      */
     review_style?: ReviewStyle;
     /**
-     * Mostra o tutorial animado da Play Store no AskForReviewOverlay (prop `tutorial`)
-     * em vez da imagem estática. Requer `react-native-webview`.
-     * @section Avaliação
-     * @label Tutorial animado
-     * @default desligado
-     * @platform android
-     */
-    review_tutorial_enabled?: boolean;
-    /**
-     * HTML completo substituindo o tutorial embutido. Serve para corrigir um redesenho
-     * da Play Store sem release — o app usa este valor se presente.
+     * HTML completo substituindo o tutorial embutido (o do `review_type: "popup-store"` no Android). Serve para
+     * corrigir um redesenho da Play Store sem release — o app usa este valor se presente.
      * @section Avaliação
      * @label HTML do tutorial
      * @default o embutido na lib

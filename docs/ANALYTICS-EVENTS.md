@@ -131,12 +131,12 @@ Conversão por formato = `retention_purchase` ÷ `retention_impression` por `sty
 
 | Evento | Parâmetros |
 |--------|-----------|
-| `review_request` | `type` (`store-review`·`popup`·`dialog`), `show_delay_ms` |
-| `review_prompt_show` | `type`, `style` (`bottomsheet`·`formsheet`·`centered`·`fullscreen`), `tutorial`, `not_now_delay_ms` |
+| `review_request` | `type` (`store-review`·`popup`·`popup-store`·`dialog`), `show_delay_ms` |
+| `review_prompt_show` | `type` (`popup`·`popup-store`; o popup que leva à loja tem `type` próprio desde a 1.5.10), `style` (`bottomsheet`·`formsheet`·`centered`·`fullscreen`), `tutorial`, `opens_store` (o botão abre a loja: `popup-store`; desde a 1.5.10), `not_now_delay_ms` |
 | `review_prompt_action` | `type`, `style`, `action` (`rate`·`later`), `source` (`button`·`close`·`backdrop`), `time_ms` |
-| `review_store_requested` | `origin` (`store-review`·`popup`·`dialog`·`manual`) |
+| `review_store_requested` | `origin` (`store-review`·`popup`·`dialog`·`manual`), `target` (`native` = pedido nativo · `store_page` = página do app na loja; desde a 1.5.10) |
 
-Registrar: `style`, `action`, `type`. O prompt **nativo** da loja não devolve resultado (nem se
+Registrar: `style`, `action`, `type`, `tutorial`, `opens_store`, `target`. O prompt **nativo** da loja não devolve resultado (nem se
 apareceu) — o funil mede até o pedido. Conversão por layout = `action=rate` ÷ `review_prompt_show`
 por `style`; é o evento-meta para A/B do `review_style` no Remote Config.
 
