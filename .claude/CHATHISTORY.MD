@@ -3316,3 +3316,20 @@ Gás do Povo (Bruno): "Se entrar no tutorial, eu tenho que abrir o Google Play. 
 
 ### Atenção
 Lib anterior à 1.5.10 trata `popup-store` como `dialog` (alerta do sistema).
+
+## 2026-12-09 — 1.5.11 publicada: Play na tela inicial, popup-always e popup-store-always (versão, etiqueta e push)
+
+### Pedido
+Gás do Povo (Bruno), testando no Redmi: o link do popup-store "mandou direto para a tela do app, sendo que tinha que ir para o início da Play Store". Depois: parametrizar o que o botão faz para quem já avaliou, com "mais 2" review_type, e "remover o Ask for Review do button e deixar só o Ask for Review. O Always é responsabilidade minha".
+
+### Ações
+- `8372d77`: popup-store no Android abre `https://play.google.com/store/apps` (aba Apps da Play, onde o tutorial começa). No Redmi Note 13 o `pm resolve-activity` desse link dá o seletor, mas o `am start` foi direto para `com.android.vending/.MainActivity` na aba Apps. `market://` só tem `details`, `search` e `webstoreredirect`.
+- `popup-always` / `popup-store-always`: o popup aparece de novo a cada askForReview (botão ou tela) para quem já avaliou. Sem -always, quem já avaliou recebe o pedido nativo (origin "repeat", com a mesma espera); antes, nada. `askForReviewFromButton` chegou a existir no trabalho e saiu a pedido dele (uma função só).
+- `78f66a4` versão 1.5.11, etiqueta anotada `v1.5.11`, push da main e da etiqueta.
+
+### Verificação
+- `./tests/run.sh` TODOS OS TESTES PASSARAM (ask-for-review com 12 casos, inclusive a espera antes do nativo); `tsc --noEmit` 0 erros. Revisão adversarial (comportamento e testes/docs): nenhum defeito confirmado.
+- Gás do Povo no Redmi (APK com o JS novo e o review_type forçado só na cópia): Play abre na tela inicial.
+
+### Atenção
+expo-titulo-eleitor, expo-titulo-eleitor-ota-2510 e expo-bobbie-goods-skia usam a lib sem tag: o próximo install sem lock traz o nativo para quem já avaliou (antes, nada). O Bobbie Goods (v1.5.7) grava `@user_rated` para "nunca mais pedir"; revisar antes de levar a 1.5.11 para lá.
