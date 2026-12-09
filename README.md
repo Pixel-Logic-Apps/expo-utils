@@ -335,7 +335,7 @@ Para uso sem hook, use `new PaywallController({t})` ou os métodos estáticos de
 | `is_ads_enabled` | boolean | Habilita/desabilita anúncios globalmente |
 | `min_version` | number | Versão mínima obrigatória (ex: 100 = 1.0.0) |
 | `ios_app_id` | string | App ID do iOS (fallback se busca automática falhar) |
-| `review_type` | string | Modo de review: `"store-review"`, `"popup"`, `"popup-store"` ou `"dialog"`. `popup-store` (1.5.10+): o "Avaliar agora" do popup abre a página do app na loja (Play; App Store em "Escrever avaliação") e, no Android, o card mostra o tutorial animado da Play. Lib anterior à 1.5.10 trata `popup-store` como `dialog` |
+| `review_type` | string | Modo de review: `"store-review"`, `"popup"`, `"popup-store"`, `"popup-always"`, `"popup-store-always"` ou `"dialog"`. `popup-store` (1.5.10+): o "Avaliar agora" do popup abre a loja (Android: a Play na tela inicial, com o tutorial animado da Play no card; iOS: App Store em "Escrever avaliação"). `-always` (1.5.11+): o popup aparece de novo a cada `askForReview` para quem já avaliou; nos outros tipos essa pessoa recebe o pedido nativo (1.5.11+; antes, nada). Lib anterior trata valor desconhecido como `dialog` |
 | `review_type_delay` | number | ms até habilitar botão "Agora não" no popup de review (ex: 3000 = 3s) |
 | `review_show_delay` | number | ms antes do review **aparecer** (usado por `askForReview` se `showDelay` não for passado) |
 | `review_style` | string | layout do popup: `"bottomsheet"` (padrão, card embaixo) \| `"formsheet"` (sheet 100% largura sem raio, metade da tela, X + 1 botão) \| `"centered"` (card no meio, botões empilhados) \| `"fullscreen"` (tela cheia, X + 1 botão no rodapé). Override local: prop `variant` |
@@ -1004,7 +1004,7 @@ admin.messaging().send({
 
 ### Função `askForReview()`
 
-Dispara o pedido de review conforme `review_type` do Remote Config (`store-review` | `popup` | `popup-store` | `dialog`; o `popup-store`, desde a 1.5.10, é o popup cujo botão abre a página do app na loja, com o tutorial da Play no Android). Não mostra de novo se `@user_rated` já estiver setado.
+Dispara o pedido de review conforme `review_type` do Remote Config (`store-review` | `popup` | `popup-store` | `popup-always` | `popup-store-always` | `dialog`; o `popup-store`, desde a 1.5.10, é o popup cujo botão abre a loja, com o tutorial da Play no Android). Uma função só, para botão e para tela. Quem já tocou em "Avaliar agora" (`@user_rated`): o popup de novo com `popup-always`/`popup-store-always`; nos outros tipos, o pedido nativo da loja (desde a 1.5.11; antes não aparecia nada).
 
 ```typescript
 import {askForReview} from "expo-utils/utils/ask-for-review";
@@ -1774,7 +1774,7 @@ interface RemoteConfigUtilsType {
     is_ads_enabled: boolean;        // Master toggle de anúncios
     min_version: number;            // Versão mínima obrigatória
     ios_app_id: string;             // Fallback App ID iOS
-    review_type?: string;           // "store-review" | "popup" | "popup-store" | "dialog"
+    review_type?: string;           // "store-review" | "popup" | "popup-store" | "popup-always" | "popup-store-always" | "dialog"
     review_type_delay?: number;     // ms até habilitar "Agora não" no popup
     review_show_delay?: number;     // ms antes do review aparecer (askForReview; override: showDelay)
     repeat_ads_count?: number;      // Ações antes de mostrar anúncio

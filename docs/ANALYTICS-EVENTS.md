@@ -131,12 +131,12 @@ Conversão por formato = `retention_purchase` ÷ `retention_impression` por `sty
 
 | Evento | Parâmetros |
 |--------|-----------|
-| `review_request` | `type` (`store-review`·`popup`·`popup-store`·`dialog`), `show_delay_ms` |
-| `review_prompt_show` | `type` (`popup`·`popup-store`; o popup que leva à loja tem `type` próprio desde a 1.5.10), `style` (`bottomsheet`·`formsheet`·`centered`·`fullscreen`), `tutorial`, `opens_store` (o botão abre a loja: `popup-store`; desde a 1.5.10), `not_now_delay_ms` |
+| `review_request` | `type` (`store-review`·`popup`·`popup-store`·`popup-always`·`popup-store-always`·`dialog`), `repeat` (já tinha tocado em "Avaliar agora": o popup de novo dos `-always`; desde a 1.5.11), `show_delay_ms` |
+| `review_prompt_show` | `type` (o `review_type` do popup: `popup`·`popup-store`·`popup-always`·`popup-store-always`; antes da 1.5.10, sempre `popup`), `style` (`bottomsheet`·`formsheet`·`centered`·`fullscreen`), `tutorial`, `opens_store` (o botão abre a loja: `popup-store`/`popup-store-always`; desde a 1.5.10), `not_now_delay_ms` |
 | `review_prompt_action` | `type`, `style`, `action` (`rate`·`later`), `source` (`button`·`close`·`backdrop`), `time_ms` |
-| `review_store_requested` | `origin` (`store-review`·`popup`·`dialog`·`manual`), `target` (`native` = pedido nativo · `store_page` = página do app na loja; desde a 1.5.10) |
+| `review_store_requested` | `origin` (`store-review`·`popup`·`dialog`·`repeat` = askForReview de quem já avaliou, sem `-always`, desde a 1.5.11·`manual`), `target` (`native` = pedido nativo · `store_page` = a loja: Play na tela inicial / App Store em "Escrever avaliação"; desde a 1.5.10) |
 
-Registrar: `style`, `action`, `type`, `tutorial`, `opens_store`, `target`. O prompt **nativo** da loja não devolve resultado (nem se
+Registrar: `style`, `action`, `type`, `tutorial`, `opens_store`, `target`, `repeat`. O prompt **nativo** da loja não devolve resultado (nem se
 apareceu) — o funil mede até o pedido. Conversão por layout = `action=rate` ÷ `review_prompt_show`
 por `style`; é o evento-meta para A/B do `review_style` no Remote Config.
 

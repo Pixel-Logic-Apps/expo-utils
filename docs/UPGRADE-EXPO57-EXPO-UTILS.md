@@ -1002,8 +1002,8 @@ encosta nas duas bordas (412×232 num aparelho de 922dp).
 
 ### 5.4.1 Tutorial animado da Play Store (`review_type: "popup-store"`)
 
-Com `review_type: "popup-store"` no Remote Config (1.5.10+), o "Avaliar agora" do `AskForReviewOverlay`
-abre a página do app na loja em vez do pedido nativo e, **no Android**, o card troca a imagem estática por um
+Com `review_type: "popup-store"` (1.5.10+) ou `"popup-store-always"` (1.5.11+) no Remote Config, o "Avaliar agora"
+do `AskForReviewOverlay` abre a loja em vez do pedido nativo e, **no Android**, o card troca a imagem estática por um
 tutorial animado de 21,85 s por padrão mostrando o caminho até a avaliação na Play Store. Ele é renderizado
 como HTML/CSS/JS numa WebView, então **nome do app, ícone, nome do usuário, idioma, cor de
 destaque e relógio são parâmetros** — nada fica queimado num arquivo de mídia.
@@ -1018,12 +1018,18 @@ import AskForReviewOverlay from "expo-utils/utils/ask-for-review";
 ```
 
 Quem liga é o RC, não o app: o tutorial ensina o caminho na Play, então só aparece quando o botão leva para lá.
-No Android o botão abre o link https da Play (`play.google.com/store/apps/details?id=…`), que o Android entrega
-direto ao app da Play (App Links); o `market://` do `Utils.openReviewURL` é intent implícito e, em Xiaomi/Redmi/POCO
-e Huawei, pode cair no GetApps ou na AppGallery. No iOS o `popup-store` mantém a imagem e abre a App Store em
+No Android o botão abre a Play na tela inicial (`https://play.google.com/store/apps`, aba Apps), que é onde o
+tutorial começa; o link https é verificado e o Android o entrega direto ao app da Play (App Links). O `market://`
+do `Utils.openReviewURL` só abre a página de um app e, em Xiaomi/Redmi/POCO e Huawei, pode cair no GetApps ou na
+AppGallery. No iOS o `popup-store` mantém a imagem e abre a App Store em
 "Escrever avaliação". A prop `tutorial` só ajusta
 (objeto) ou desliga (`false`) a animação. Lib anterior à 1.5.10 trata `popup-store` como `dialog` (o alerta do
 sistema): publique o valor só na condição das versões do app com a 1.5.10 ou mais nova.
+
+Quem já tocou em "Avaliar agora" (1.5.11+): com `popup-always` / `popup-store-always` (iguais a `popup` / `popup-store`
+no resto), o popup aparece de novo a cada `askForReview`, chamado de botão ou de tela; nos outros tipos, o
+`askForReview` chama o pedido nativo da loja (antes não fazia nada). Lib anterior à 1.5.11 trata os dois `-always` como
+`dialog`.
 
 Customizando:
 
