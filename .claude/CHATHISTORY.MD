@@ -3299,3 +3299,20 @@ Ainda 1.5.8 no package.json; nada enviado; sem etiqueta.
 
 ### Versão
 1.5.9 no package.json, etiqueta `v1.5.9` no GitHub.
+
+## 2026-12-09 — 1.5.10 publicada: review_type "popup-store" (versão, etiqueta e push)
+
+### Pedido
+Gás do Povo (Bruno): "Se entrar no tutorial, eu tenho que abrir o Google Play. Se para mostrar o 4.7, eu tenho que abrir o review nativo." O tutorial tem de ser parâmetro do Remote Config e só do Android; no iOS, abrir a página de avaliação da App Store. Depois: "em vez de uma chave nova, não daria para ser uma variação do review type?" e "Você vai criar uma outra versão da lib e vai subir isso via EAS build".
+
+### Ações
+- `review_type: "popup-store"` (`c41b695`): o "Avaliar agora" do AskForReviewOverlay abre a página do app na loja. Android: link https da Play (App Links; o `market://` do `openReviewURL` é intent implícito e cai no GetApps/AppGallery em Xiaomi e Huawei, achado da revisão) e o tutorial no card; iOS: imagem + `Utils.openReviewURL` (App Store em "Escrever avaliação"). Loja que não abre → pedido nativo.
+- Prop `tutorial` só ajusta (objeto) ou desliga (`false`); `review_tutorial_enabled` saiu dos tipos e docs (nada lia). Toque duplo no botão não abre a loja duas vezes. Telemetria: `type: "popup-store"`, `opens_store`, `target` (native | store_page).
+- `package.json` 1.5.10 (`639db9b`), etiqueta anotada `v1.5.10`, push da main e da etiqueta. Só o Gás do Povo passava a prop `tutorial`; os outros apps não mudam sem RC novo.
+
+### Verificação
+- `./tests/run.sh` TODOS OS TESTES PASSARAM (novo `tests/ask-for-review.test.ts`, 8 casos); `tsc --noEmit` 0 erros. Revisão adversarial em 3 lentes (comportamento, compatibilidade, testes/docs) com verificação de cada achado.
+- Gás do Povo no emulador (APK com o JS novo e o review_type forçado só na cópia): tutorial no popup, um intent `https://play.google.com/...` por toque, 2º "Avalie" vai ao In-App Review sem popup.
+
+### Atenção
+Lib anterior à 1.5.10 trata `popup-store` como `dialog` (alerta do sistema).
