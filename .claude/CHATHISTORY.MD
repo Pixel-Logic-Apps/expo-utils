@@ -3333,3 +3333,29 @@ Gás do Povo (Bruno), testando no Redmi: o link do popup-store "mandou direto pa
 
 ### Atenção
 expo-titulo-eleitor, expo-titulo-eleitor-ota-2510 e expo-bobbie-goods-skia usam a lib sem tag: o próximo install sem lock traz o nativo para quem já avaliou (antes, nada). O Bobbie Goods (v1.5.7) grava `@user_rated` para "nunca mais pedir"; revisar antes de levar a 1.5.11 para lá.
+
+## 2026-12-18 — 1.5.12 publicada: a trava por versão da loja lê o Play nos dois formatos e a válvula vale por cima (versão, etiqueta e push)
+
+### Pedido
+Consulta Bolsa Família (Bruno): o "Hide Ads Before Version" não lia a versão no Google Play e alguém contornou com Remote Config. "Ache a causa, corrija no expo-utils e suba a versão da biblioteca com tag nova. Os outros apps usam a biblioteca pela tag, então a correção não pode mudar nada neles sozinha." Depois, com a correção parada num rascunho: "Não era pra ter sido um patch, era pra ter sido uma versão e ter subido uma tag nova".
+
+### Causa
+- `fetchStoreVersion` achava a versão com a regex `"141":\[\[\["([^"]+)"`. O Google grava o campo 141 com rótulo ou só por posição; por posição a leitura voltava vazia e a trava (fail-closed) desligava os anúncios de app já publicado, sem aviso. A regex é a mesma desde a `ac77407` (02/07) e está em todas as tags da v1.5.1 à v1.5.11 (a trava vem ligada por padrão desde a 1.5.4).
+- `getStoreVersion` usava `lookup ?? válvula`: a válvula só valia com a leitura vazia. No lançamento gradual a página mostra a versão antiga e a válvula era ignorada (Eleições, 02/11).
+- Agravantes que ficaram como estão: limite de 5 s para uma página de 1,2 MB e uma consulta por sessão.
+
+### Ações
+- `a771ca4`: `utils/store-version.ts` com `parsePlayStoreVersion(html)` (blocos `AF_initDataCallback`, campo 141 nos dois formatos; a regex antiga e a forma do campo ficam de reserva; `reason` ok | varies | no_data | not_found). `getStoreVersion` usa a MAIOR entre a leitura e a válvula. Página 200 sem versão avisa `getStoreVersion: Play sem versão: <motivo>` (expo_utils_warn). Docs: README, AGENTS, UPGRADE e os tipos das duas chaves.
+- `0f396a6` versão 1.5.12, etiqueta anotada `v1.5.12`, push da main e da etiqueta.
+
+### Verificação
+- `./tests/run.sh` TODOS OS TESTES PASSARAM (44 arquivos, 720 pass, 0 fail; `tests/store-version.test.ts` novo e 13 casos novos no `boot-requests`, com páginas reais em `tests/fixtures/play-store`); `tsc --noEmit` 0 erros. Numa cópia com o código da 1.5.11, os casos novos da leitura por posição e da válvula falham (5 falhas).
+- Ao vivo em 18/12, o `store-version.ts` da lib contra a página do Play: FakeIt, antiga vazia e nova 1.4.0; Arrumadinho, antiga vazia e nova 1.0.0; Amigo Secreto 1.0.0, Desenrola 1.1.0, Urna 1.1.0 e Say The Word 1.0.0, iguais nas duas; WhatsApp `varies`; pacote não publicado, 404 e `no_data`.
+- Etiqueta conferida no GitHub: `package.json` 1.5.12 e `utils/store-version.ts` presentes em `v1.5.12`.
+- Não testado em Android de verdade nem em emulador, nem com IP da Europa.
+
+### Atenção
+- Só JavaScript: pode ir por OTA nos apps que já estão na 1.5.x. Nenhum app muda sozinho; quem usa tag continua na tag dele.
+- Páginas por posição hoje: FakeIt e Arrumadinho. O FakeIt (trava ligada, `vendor/expo-utils-1.5.11.tgz`) é o que precisa da 1.5.12: hoje não aparece porque os anúncios do Android estão desligados no Remote Config; no dia em que religar, a 1.5.11 mantém desligado. No Arrumadinho a trava está desligada no app.json, então a válvula posta em 15/12 não tem efeito.
+- A válvula agora vale por cima da leitura, também no iOS: valor acima da versão publicada liga anúncio em build ainda não aprovado. Só suba a válvula para versão já aprovada.
+- expo-bolsafamiliav2 e expo-bobbie-goods-skia usam a lib sem tag e sem lock: o próximo install traz a main.
