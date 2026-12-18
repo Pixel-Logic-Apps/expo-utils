@@ -1309,6 +1309,16 @@ abrir. A lib já trata as duas gerações (seção 2.4).
   código do app.
 - Review local do app pode coexistir com overlay da lib — controle via `review_type` no RC para não double-prompt
 - `global.isAdsEnabled` / store gate: ligado por padrão desde a 1.5.4 (desliga com `disableAdsIfBuildIsNewerThanStore: false`); ads desligam em build mais nova que a loja
+  - **Android: use a 1.5.12 ou mais nova.** Da 1.5.4 à 1.5.11 a lib só achava a versão na página do Play quando o campo
+    vinha com o rótulo `"141":`. O Google grava o mesmo campo por posição nas páginas com mais dados preenchidos (notas
+    de versão, dados de jogo, avaliações): a leitura voltava vazia e a trava desligava os ads de app **já publicado**,
+    sem aviso (em 18/12/2026, 29 de 62 páginas conferidas traziam a versão só por posição; entre os apps da casa,
+    FakeIt e Arrumadinho). A 1.5.12 lê os dois jeitos (`utils/store-version.ts`).
+  - Válvula `ios_store_version` / `android_store_version` (bloco `utils`): desde a 1.5.12 vale a **maior** entre ela e a
+    versão lida da loja. Antes só valia com a leitura vazia, e todo lançamento gradual no Play ficava sem ads até os
+    100% (a página segue mostrando a versão antiga). A cada versão aprovada em gradual, suba a válvula para ela.
+  - Página que responde sem versão ("Varia de acordo com o dispositivo", ou o Google mudou a página): ads OFF e evento
+    `expo_utils_warn` com `getStoreVersion: Play sem versão: <motivo>`. Só a válvula religa.
 - `safe-banner-ad` (1.5.6): reserva o espaço enquanto carrega e sai da árvore se a 1ª carga não tiver anúncio; depois do
   1º anúncio, falha de refresh é ignorada. Espaço em volta do banner (padding/margin) posto pelo app por fora do componente
   continua na tela mesmo sem anúncio. Não use a 1.5.5 (altura 0 até carregar: o anúncio entrava empurrando o conteúdo)

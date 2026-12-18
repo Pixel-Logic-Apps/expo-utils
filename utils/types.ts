@@ -419,8 +419,9 @@ export interface RemoteConfigUtilsType {
      */
     ios_app_id: string;
     /**
-     * Versão na App Store para a trava de anúncios por versão (Utils.disableAdsIfBuildIsNewerThanStore), usada
-     * quando a busca na loja falha ou o app ainda não aparece nela.
+     * Versão na App Store para a trava de anúncios por versão (Utils.disableAdsIfBuildIsNewerThanStore). Vale a
+     * maior entre ela e a versão lida da loja: serve quando a busca falha, quando o app ainda não aparece na loja
+     * e, desde a 1.5.12, por cima da leitura.
      * @section Loja e versão
      * @label Versão na App Store
      * @default lida da loja
@@ -428,8 +429,10 @@ export interface RemoteConfigUtilsType {
      */
     ios_store_version?: string;
     /**
-     * Versão no Google Play para a trava de anúncios por versão (Utils.disableAdsIfBuildIsNewerThanStore), usada
-     * quando a busca na loja falha ou o app ainda não aparece nela.
+     * Versão no Google Play para a trava de anúncios por versão (Utils.disableAdsIfBuildIsNewerThanStore). Vale a
+     * maior entre ela e a versão lida da página do Play: serve quando a leitura falha, quando a página não traz
+     * versão ("Varia de acordo com o dispositivo") e, desde a 1.5.12, no lançamento gradual (a página segue na
+     * versão antiga até os 100%).
      * @section Loja e versão
      * @label Versão no Google Play
      * @default lida da loja

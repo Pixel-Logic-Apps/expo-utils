@@ -1,8 +1,11 @@
 // Abertura (Utils.startBootRequests + Utils.prepare): o Remote Config e a versão na loja saem na hora, junto com a
 // checagem de OTA, e o prepare usa as mesmas idas à rede, sem repetir. As regras continuam: o app só fica pronto com o
-// Remote Config da rede e o veredito da trava da loja; sem resposta da loja, vale a versão do Remote Config (válvula).
+// Remote Config da rede e o veredito da trava da loja; vale a maior entre a versão lida da loja e a do Remote Config
+// (válvula). No Android a versão vem da página do Google Play (páginas reais em tests/fixtures/play-store).
 // Importa o Utils.ts de verdade, com as dependências mockadas; cada teste usa uma instância nova do módulo.
 import {afterAll, beforeAll, beforeEach, describe, expect, jest, mock, test} from "bun:test";
+import {readFileSync} from "fs";
+import {join} from "path";
 
 const stub = () => () => {};
 const resolved = (value?: any) => () => Promise.resolve(value);
@@ -27,6 +30,9 @@ const state = {
     lookups: [] as string[],
     lookupAnswer: null as ReturnType<typeof deferred<any>> | null, // null = a loja responde na hora com storeVersion
     storeVersion: "1.0.0",
+    playStatus: 200, // Android: a resposta da página do Google Play
+    playHtml: "",
+    warns: [] as string[], // mensagens que viraram o evento expo_utils_warn
     otaChecks: 0,
     otaAnswer: null as ReturnType<typeof deferred<void>> | null, // null = a checagem de OTA responde na hora
 };
@@ -39,6 +45,8 @@ const flush = async () => {
     for (let i = 0; i < 100; i++) await Promise.resolve();
 };
 
+// Os testes do Android trocam o OS aqui, antes de carregar o Utils.
+const platform = {OS: "ios", Version: "26.5", select: (o: any) => o[platform.OS] ?? o.default};
 mock.module("react-native", () => ({
     Alert: {alert: stub()},
     AppState: {
@@ -48,7 +56,7 @@ mock.module("react-native", () => ({
             return {remove: () => appStateListeners.delete(listener)};
         },
     },
-    Platform: {OS: "ios", Version: "26.5", select: (o: any) => o.ios ?? o.default},
+    Platform: platform,
     Linking: {openURL: resolved(), canOpenURL: resolved(true)},
     LogBox: {ignoreLogs: stub(), ignoreAllLogs: stub()},
     DevSettings: {addMenuItem: stub()},
@@ -94,7 +102,12 @@ mock.module("../utils/settings", () => ({
     mergeRemoteConfigBlocks: (utils: any, screens: any) => ({...screens, ...utils}),
 }));
 mock.module("../utils/attribution", () => ({runAttributionPhase1: resolved(), runAttributionPhase2: resolved(), setRcAttributesLate: stub(), refreshAttributionAfterAtt: resolved()}));
-mock.module("../utils/analytics", () => ({logUtilsEvent: stub(), setUtilsUserProperty: stub()}));
+mock.module("../utils/analytics", () => ({
+    logUtilsEvent: (name: string, params?: Record<string, any>) => {
+        if (name === "expo_utils_warn") state.warns.push(String(params?.message));
+    },
+    setUtilsUserProperty: stub(),
+}));
 mock.module("@react-native-async-storage/async-storage", () => ({default: {getItem: resolved(null), setItem: resolved()}}));
 mock.module("expo-splash-screen", () => ({hideAsync: resolved(), preventAutoHideAsync: resolved(), setOptions: stub()}));
 mock.module("expo-localization", () => ({getLocales: () => [{languageCode: "pt", regionCode: "BR"}]}));
@@ -135,6 +148,7 @@ const realFetch = globalThis.fetch;
 (globalThis as any).fetch = (url: string) => {
     state.lookups.push(String(url));
     if (state.lookupAnswer) return state.lookupAnswer.promise;
+    if (String(url).includes("play.google.com")) return Promise.resolve({status: state.playStatus, text: async () => state.playHtml});
     return Promise.resolve({json: async () => ({results: [{version: state.storeVersion}]})});
 };
 
@@ -154,7 +168,8 @@ beforeEach(() => {
     delete (globalThis as any).adsDisabledByStoreGate;
     delete (globalThis as any).isAdsEnabled;
     appStateListeners.clear();
-    Object.assign(state, {rcFetches: 0, rcUtils: {}, rcScreens: {}, rcFail: false, rcAnswer: null, lookups: [], lookupAnswer: null, storeVersion: "1.0.0", otaChecks: 0, otaAnswer: null});
+    platform.OS = "ios";
+    Object.assign(state, {rcFetches: 0, rcUtils: {}, rcScreens: {}, rcFail: false, rcAnswer: null, lookups: [], lookupAnswer: null, storeVersion: "1.0.0", playStatus: 200, playHtml: "", warns: [], otaChecks: 0, otaAnswer: null});
 });
 
 test("layout próprio (initHotUpdater → prepare): o Remote Config sai junto com a checagem de OTA; a loja, no começo do prepare", async () => {
@@ -246,6 +261,117 @@ test("loja sem resposta e sem versão no Remote Config: anúncios desligados (fa
     expect(ready).toBe(true);
     expect((globalThis as any).adsDisabledByStoreGate).toBe(true);
     expect((globalThis as any).isAdsEnabled).toBe(false);
+});
+
+test("válvula acima da versão lida da loja: vale a válvula (lançamento gradual: a loja ainda mostra a versão antiga)", async () => {
+    state.storeVersion = "0.9.0";
+    state.rcUtils = {ios_store_version: "1.0.0"};
+    const {default: Utils} = await load();
+    await Utils.prepare(() => {}, appConfig, appStrings);
+    expect((globalThis as any).adsDisabledByStoreGate).toBeUndefined();
+    expect((globalThis as any).isAdsEnabled).toBe(true);
+});
+
+test("válvula abaixo da versão lida da loja: vale a loja (válvula esquecida numa versão antiga não desliga anúncio)", async () => {
+    state.storeVersion = "1.0.0";
+    state.rcUtils = {ios_store_version: "0.5.0"};
+    const {default: Utils} = await load();
+    await Utils.prepare(() => {}, appConfig, appStrings);
+    expect((globalThis as any).adsDisabledByStoreGate).toBeUndefined();
+});
+
+test("build mais novo que a loja e que a válvula: anúncios desligados (a válvula só sobe a versão até onde ela diz)", async () => {
+    state.storeVersion = "0.8.0";
+    state.rcUtils = {ios_store_version: "0.9.0"};
+    const {default: Utils} = await load();
+    await Utils.prepare(() => {}, appConfig, appStrings);
+    expect((globalThis as any).adsDisabledByStoreGate).toBe(true);
+    expect((globalThis as any).isAdsEnabled).toBe(false);
+});
+
+describe("Android: versão lida da página do Google Play", () => {
+    // Páginas REAIS gravadas em 18/12/2026 (tests/fixtures/play-store): só o bloco de dados do app, sem alteração.
+    const page = (name: string) => readFileSync(join(import.meta.dir, "fixtures", "play-store", name), "utf8");
+    // Uma página real com a versão trocada para 0.9.0, para o build 1.0.0 do teste ficar mais novo que a loja.
+    const olderStore = (name: string, current: string) => {
+        const html = page(name).replace(`[[["${current}"]]`, '[[["0.9.0"]]');
+        expect(html).toContain('[[["0.9.0"]]');
+        return html;
+    };
+    // Avisos da leitura da loja que viraram evento (a abertura manda outros, como o da chave do RevenueCat).
+    const storeWarns = () => state.warns.filter((message) => message.startsWith("getStoreVersion:"));
+    // Abre o app no Android e devolve se a trava desligou os anúncios.
+    const boot = async (utils: Record<string, any> = {}) => {
+        platform.OS = "android";
+        state.rcUtils = utils;
+        const {default: Utils} = await load();
+        let ready = false;
+        await Utils.prepare((value: boolean) => (ready = value), appConfig, appStrings);
+        expect(ready).toBe(true);
+        expect(state.lookups).toEqual(["https://play.google.com/store/apps/details?id=com.exemplo"]);
+        return (globalThis as any).adsDisabledByStoreGate === true;
+    };
+
+    test("campo com rótulo, build igual à loja: anúncios ligados (como na 1.5.11)", async () => {
+        state.playHtml = page("rotulo.html"); // loja 1.0.0
+        expect(await boot()).toBe(false);
+        expect((globalThis as any).isAdsEnabled).toBe(true);
+        expect(storeWarns()).toEqual([]);
+    });
+
+    test("campo por posição, build já publicado: anúncios ligados (a 1.5.11 não achava a versão e desligava)", async () => {
+        state.playHtml = page("posicao.html"); // loja 1.4.0
+        expect(await boot()).toBe(false);
+        expect((globalThis as any).isAdsEnabled).toBe(true);
+        expect(storeWarns()).toEqual([]);
+    });
+
+    test("build mais novo que a loja, campo por posição: anúncios desligados (a trava continua valendo)", async () => {
+        state.playHtml = olderStore("posicao.html", "1.4.0");
+        expect(await boot()).toBe(true);
+        expect((globalThis as any).isAdsEnabled).toBe(false);
+        expect(storeWarns()).toEqual([]);
+    });
+
+    test("build mais novo que a loja, campo com rótulo: anúncios desligados", async () => {
+        state.playHtml = olderStore("rotulo.html", "1.0.0");
+        expect(await boot()).toBe(true);
+    });
+
+    test("lançamento gradual: a página mostra a versão antiga e a válvula do Remote Config vale por cima", async () => {
+        state.playHtml = olderStore("rotulo.html", "1.0.0");
+        expect(await boot({android_store_version: "1.0.0"})).toBe(false);
+        expect((globalThis as any).isAdsEnabled).toBe(true);
+    });
+
+    test("válvula abaixo do build: anúncios desligados", async () => {
+        state.playHtml = olderStore("rotulo.html", "1.0.0");
+        expect(await boot({android_store_version: "0.9.5"})).toBe(true);
+    });
+
+    test('"Varia de acordo com o dispositivo": anúncios desligados, com aviso no Analytics', async () => {
+        state.playHtml = page("varia.html");
+        expect(await boot()).toBe(true);
+        expect(storeWarns()).toEqual(["getStoreVersion: Play sem versão: varies"]);
+    });
+
+    test('"Varia de acordo com o dispositivo" com a válvula no Remote Config: anúncios ligados', async () => {
+        state.playHtml = page("varia.html");
+        expect(await boot({android_store_version: "1.0.0"})).toBe(false);
+    });
+
+    test("página sem os dados do app (o Google mudou a página): anúncios desligados, com aviso no Analytics", async () => {
+        state.playHtml = "<html><body>outra página</body></html>";
+        expect(await boot()).toBe(true);
+        expect(storeWarns()).toEqual(["getStoreVersion: Play sem versão: no_data"]);
+    });
+
+    test("app não publicado (404): anúncios desligados, sem aviso (é o esperado na 1ª revisão)", async () => {
+        state.playStatus = 404;
+        state.playHtml = page("nao-publicado.html");
+        expect(await boot()).toBe(true);
+        expect(storeWarns()).toEqual([]);
+    });
 });
 
 describe("resume_config na saída do app", () => {

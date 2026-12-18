@@ -1129,8 +1129,8 @@ const adsBlocked = await Utils.disableAdsIfBuildIsNewerThanStore();
 1. Lê a versão instalada de `Application.nativeApplicationVersion`.
 2. Busca a versão publicada na loja:
     - **🍎 iOS**: iTunes lookup — tenta primeiro a storefront do usuário (`country=<regionCode>`, onde o app certamente existe, já que foi de onde ele instalou) e cai para a consulta global (storefront US)
-    - **🤖 Android**: página do app no Play Store
-    - **Fallback/válvula**: `ios_store_version` / `android_store_version` do Remote Config (bloco `utils`) — vale inclusive quando o lookup está fora do ar
+    - **🤖 Android**: página do app no Play Store (o campo de versão dos dados da página, gravado com rótulo ou por posição — a 1.5.12 lê os dois; até a 1.5.11 só lia o primeiro)
+    - **Válvula**: `ios_store_version` / `android_store_version` do Remote Config (bloco `utils`) — vale a **maior** entre ela e a versão lida da loja (desde a 1.5.12). Funciona com o lookup fora do ar e também por cima dele: no lançamento gradual do Play a página segue mostrando a versão antiga até os 100%. Só sobe a versão — build mais novo que as duas continua sem ads
 3. **Fail-closed**: sem versão da loja confirmada, ou com build local **maior** que a loja, desliga tudo — `global.isAdsEnabled = false`, `is_ads_enabled: false` nos remote configs globais e `global.adsDisabledByStoreGate = true`. `LoadAdsManager`, app-open e `BannerAdComponent` param de exibir ads.
 
 ### Comportamento
@@ -1141,6 +1141,8 @@ const adsBlocked = await Utils.disableAdsIfBuildIsNewerThanStore();
 | Build == loja (produção normal) | ads ON |
 | App **não publicado** (review da 1ª versão; lookup vazio, sem chave no RC) | ads OFF |
 | App não publicado, `ios_store_version: "1.0.0"` no Remote Config | ads ON (válvula de emergência/override) |
+| Lançamento gradual no Play (página ainda na versão antiga), `android_store_version` = versão nova no Remote Config | ads ON na versão nova (desde a 1.5.12; antes a página vencia) |
+| Play mostra "Varia de acordo com o dispositivo" (página sem versão), sem chave no RC | ads OFF + evento `expo_utils_warn` (`getStoreVersion: Play sem versão: varies`) — use a válvula |
 | Sem rede / timeout / erro no lookup | ads OFF (sem rede o AdMob não serviria mesmo) |
 | Dev/simulador (app não publicado) | ads OFF — em dev os ads já vêm OFF por padrão; para ver ads use o toggle do dev menu ou a chave no RC |
 

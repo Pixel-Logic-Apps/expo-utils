@@ -84,6 +84,7 @@ import {addAppLifecycleListener, APP_LIFECYCLE_MODULE, pickAppLifecycleSource} f
 import {logPushOpened, logPushReceived} from "./push-analytics";
 import {getRevenueCatStatus as classifyRevenueCatStatus, syncRcStatus, type RcStatus} from "./rc-status";
 import {showRetentionPreview} from "./retention-events";
+import {parsePlayStoreVersion} from "./store-version";
 
 // RNFB v22+ marca a API namespaced como deprecated. No v25 sumiram setConfigSettings/
 // setDefaults do modular; a forma web-compatible é atribuir `settings` / `defaultConfig`.
@@ -758,7 +759,7 @@ const compareVersions = (current: string, store: string): number => {
     return 0;
 };
 
-// Fallback: versão da loja informada via Remote Config (ios_store_version/android_store_version e aliases).
+// Válvula: versão da loja informada via Remote Config (ios_store_version/android_store_version e aliases).
 const getRemoteStoreVersion = (): string | null => {
     const remote: Record<string, any> = (global as any).remoteConfigs ?? (global as any).remoteConfigUtils ?? {};
     const keys =
@@ -791,10 +792,17 @@ const lookupStoreVersion = (): Promise<string | null> => {
     return storeLookupPromise;
 };
 
-// Versão da loja para a trava: a da rede, ou o fallback do Remote Config, para a válvula pós-lançamento
-// (ios_store_version/android_store_version) valer até com o lookup fora do ar. Lê o Remote Config na hora, depois
-// do setupGlobalConfigs.
-const getStoreVersion = async (): Promise<string | null> => (await lookupStoreVersion()) ?? getRemoteStoreVersion();
+// Versão da loja para a trava: a MAIOR entre a lida da rede e a válvula do Remote Config
+// (ios_store_version/android_store_version). A válvula vale com o lookup fora do ar e também por cima dele: no
+// lançamento gradual a página do Play segue mostrando a versão antiga, e a versão nova ficava sem anúncio até os
+// 100%. Ela só sobe a versão, nunca baixa: build mais novo que as duas continua sem anúncio. Lê o Remote Config na
+// hora, depois do setupGlobalConfigs.
+const getStoreVersion = async (): Promise<string | null> => {
+    const lookup = await lookupStoreVersion();
+    const valve = getRemoteStoreVersion();
+    if (!lookup || !valve) return lookup ?? valve;
+    return compareVersions(valve, lookup) > 0 ? valve : lookup;
+};
 
 const fetchStoreVersion = async (): Promise<string | null> => {
     try {
@@ -822,9 +830,12 @@ const fetchStoreVersion = async (): Promise<string | null> => {
             const response = await fetchWithTimeout(
                 `https://play.google.com/store/apps/details?id=${Application.applicationId}`,
             );
-            const html = await response.text();
-            const version = html.match(/"141":\[\[\["([^"]+)"/)?.[1];
+            const {version, reason} = parsePlayStoreVersion(await response.text());
             if (version) return version;
+            // A página respondeu e não deu versão ("Varia de acordo com o dispositivo" ou o Google mudou a página):
+            // avisa, porque a trava desliga os anúncios e só a válvula do Remote Config religa. App não publicado
+            // (404) é o caso esperado da 1ª revisão e fica sem aviso.
+            if (response.status === 200) expoUtilsWarn("getStoreVersion: Play sem versão:", reason);
         }
     } catch (error) {
         expoUtilsWarn("getStoreVersion:", error);
