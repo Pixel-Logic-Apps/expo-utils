@@ -3359,3 +3359,38 @@ Consulta Bolsa Família (Bruno): o "Hide Ads Before Version" não lia a versão 
 - Páginas por posição hoje: FakeIt e Arrumadinho. O FakeIt (trava ligada, `vendor/expo-utils-1.5.11.tgz`) é o que precisa da 1.5.12: hoje não aparece porque os anúncios do Android estão desligados no Remote Config; no dia em que religar, a 1.5.11 mantém desligado. No Arrumadinho a trava está desligada no app.json, então a válvula posta em 15/12 não tem efeito.
 - A válvula agora vale por cima da leitura, também no iOS: valor acima da versão publicada liga anúncio em build ainda não aprovado. Só suba a válvula para versão já aprovada.
 - expo-bolsafamiliav2 e expo-bobbie-goods-skia usam a lib sem tag e sem lock: o próximo install traz a main.
+
+## 2026-12-19 — 1.5.13 publicada: banner grande e recolhível pelo Remote Config, app open ao abrir o app e nenhum app open junto de outra tela cheia (versão, etiqueta e push)
+
+### Pedido
+Consulta Bolsa Família (Bruno): "um banner um pouco maior, com aquele que cresce sozinho, que a pessoa tem que clicar para baixo e minimizar" e app open ao abrir o app do zero. Quem não ligar nada tem de continuar como estava. Junto, conferir se ainda saía app open logo depois de fechar outro anúncio ou a folha de compra (achado de 12/10). Durante o trabalho entraram: banner no topo (`placement`), `isAppOpenOnScreen`, `whenLaunchAppOpenSettled` e `lastFullscreenAdClosedAt`, para o app não pôr folha nem intersticial junto do app open.
+
+### Causa (o app open depois de outro anúncio)
+Ainda existia. No Android sem o `react-native-applifecycle`, o AppState vira `background` quando a Activity do anúncio ou da compra cobre a do app, e fechar contava como volta. Nos dois sistemas, tocar no anúncio e voltar também contava, com ele ainda na tela. Na 1.5.12 falham 10 casos do `tests/fullscreen-guard.test.ts`.
+
+### Ações
+- `cdd8ff5`: `utils/fullscreen-guard.ts`. Intersticial, rewarded e compra (LoadAdsManager, PaywallUtils e retenção) seguram o app open enquanto estão na tela e por 10 s depois. Exports `withoutAppOpen(fn)` e `lastFullscreenAdClosedAt()`.
+- `bdc815f`: `BannerAdComponent` com `size` (`standard` | `large`) e `placement` (`bottom` | `top`); chaves `banner_size`, `banner_collapsible_enabled` (true) e `banner_collapsible_min_interval_seconds` (0).
+- `bbd25c2`: `appOpenOnLaunch` no `prepare` e no `ExpoUtilsLayout`, chaves `appopen_on_launch_enabled` e `appopen_on_launch_max_wait_seconds` (4, teto 10, 0 = não mostra); exports `isAppOpenOnScreen()` e `whenLaunchAppOpenSettled()`.
+- `3278161` versão 1.5.13, etiqueta anotada `v1.5.13`, push da main e da etiqueta.
+
+### Decisões
+- O recolhível vale com o tamanho grande e nas duas pontas da tela, no iPhone e no Android: a documentação do Google traz os dois juntos. O extra `collapsible_request_id` não está em nenhuma página atual dela (só no guia Android de março de 2024) e ficou fora.
+- Espera padrão de 4 s na abertura: o exemplo do Google segura 5 s, e aqui o boot da lib já passou antes. O Android vitals trata abertura a frio de 5 s ou mais como lenta.
+- Na abertura vale só o consentimento de uma abertura anterior: a cadeia do UMP e do ATT depende do `handleReady`, que só roda com o app liberado. Por isso a 1ª abertura da vida do app nunca mostra.
+- No iPhone o app open da abertura pede a react-native-google-mobile-ads 17.3.0 ou mais nova (issue 880 de lá: o aviso de que o anúncio fechou podia não chegar ao JS).
+
+### Verificação
+- Suíte inteira, um arquivo por vez: 47 arquivos, 805 pass, 0 fail, com limite de 120 s por teste (o Mac estava com carga 50); `tsc --noEmit` 0 erros. Antes de mexer: 44 arquivos, 720 pass. Os dois primeiros commits passam sozinhos no `tsc` e nos testes deles. A etiqueta baixada do GitHub é igual à árvore testada.
+- Quebrando uma regra por vez numa cópia (92 regras), algum teste acusa todas.
+- Sem opção e sem chave, nada muda: os casos do padrão (3 do banner e 2 do boot) passam na 1.5.12 e na 1.5.13, e as 103 sequências do `dialog-order` passam com o `appopen-ads` de verdade.
+- Tipos contra 4 apps (Desenrola, FakeIt, Arrumadinho e Gás do Povo), só leitura: 0 erros.
+- Alturas do banner grande calculadas pela fórmula do SDK (393 → 123, 440 → 138, iPad → 150). NÃO medidas em aparelho.
+- NÃO testado em aparelho nem simulador: o app open sobre o splash (no Android, sobre um splash que ainda não desenhou) e o recolhível do banner grande de verdade.
+
+### Atenção
+- Só JavaScript: pode ir por OTA nos apps que já estão na 1.5.x. Quem usa tag continua na tag dele.
+- O que muda sem ligar nada: depois de intersticial, rewarded ou compra, a volta ao app fica 10 s sem app open.
+- App que compra direto no `react-native-purchases` precisa do `withoutAppOpen` para ter a mesma proteção.
+- O `tests/dialog-order.test.ts` passa do limite de 5 s por teste do bun com o Mac muito carregado, e um que estoura derruba os seguintes. Rode com `bun test --timeout 120000`.
+- expo-bobbie-goods-skia, expo-titulo-eleitor e expo-titulo-eleitor-ota-2510 usam a lib sem tag: o próximo install traz a main.
