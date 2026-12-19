@@ -1,7 +1,8 @@
 // BannerAdComponent (utils/banner-ad.tsx): sem prop e sem chave no Remote Config, o BannerAd recebe os mesmos argumentos de
 // sempre; tamanho grande (prop size e banner_size), recolhível em cima ou embaixo (placement), desligado
-// (banner_collapsible_enabled) e com intervalo mínimo (banner_collapsible_min_interval_seconds). React não está instalado
-// neste repo: os hooks são por índice e o re-render é na mão, lendo a árvore que o componente devolve.
+// (banner_collapsible_enabled) e com intervalo mínimo (banner_collapsible_min_interval_seconds); e o lugar guardado no iPhone
+// até a 1ª carga terminar (banner-slot.tsx). React não está instalado neste repo: os hooks são por índice e o re-render é na
+// mão, lendo a árvore que o componente devolve.
 import {afterAll, beforeAll, beforeEach, describe, expect, jest, mock, test} from "bun:test";
 
 let states: any[] = [];
@@ -26,6 +27,9 @@ mock.module("react", () => ({
 }));
 mock.module("react/jsx-runtime", () => ({jsx: element, jsxs: element, Fragment: "Fragment"}));
 mock.module("react/jsx-dev-runtime", () => ({jsxDEV: element, Fragment: "Fragment"}));
+const View = () => null;
+const device = {OS: "ios", width: 440, height: 956};
+mock.module("react-native", () => ({Platform: {get OS() { return device.OS; }}, View, useWindowDimensions: () => device}));
 const BannerAd = () => null;
 mock.module("react-native-google-mobile-ads", () => ({
     BannerAd,
@@ -43,6 +47,7 @@ mock.module("../utils/ad-revenue", () => ({logAdRevenue: (...args: any[]) => rev
 
 (globalThis as any).__DEV__ = false;
 const {default: BannerAdComponent} = await import("../utils/banner-ad");
+const {bannerHeight} = await import("../utils/banner-options");
 const {setBlocklist} = await import("../utils/AdPlacementTracker");
 
 const flush = async () => {
@@ -52,20 +57,27 @@ type Props = {unitId?: string; tag?: string; size?: any; placement?: any};
 /** Monta um banner novo e devolve como renderizar de novo e desmontar. */
 const mount = async (props: Props = {}) => {
     const own: any[] = [];
+    let slot: any = null;
     const render = (next: Props = props): any => {
         states = own;
         hook = 0;
         const tree: any = BannerAdComponent(next);
         if (!tree) return tree;
-        expect(tree.type).toBe(BannerAd);
-        return tree.props;
+        slot = tree.type(tree.props);
+        expect([slot.type, slot.props.collapsable, slot.props.children.type]).toEqual([View, false, BannerAd]);
+        return slot.props.children.props;
+    };
+    /** O tamanho guardado para o banner neste render; undefined = o do próprio BannerAd. */
+    const reserved = () => {
+        render();
+        return slot.props.style;
     };
     effects = [];
     const first = render();
     const cleanups = effects.map((fn) => fn()); // deps []: só os efeitos do 1º render rodam
     const unmount = () => cleanups.forEach((fn) => fn?.());
     await flush();
-    return {first, render, unmount};
+    return {first, render, reserved, unmount};
 };
 /** O que o BannerAd pede ao SDK: tamanho e extra do recolhível (null = banner comum). */
 const request = async (props: Props = {}) => {
@@ -87,6 +99,7 @@ beforeEach(() => {
     setBlocklist([]);
     (globalThis as any).isAdsEnabled = true;
     (globalThis as any).adUnits = {banner: "ca-app-pub-1/banner"};
+    Object.assign(device, {OS: "ios", width: 440, height: 956});
 });
 
 describe("sem prop e sem chave = o banner de sempre", () => {
@@ -98,6 +111,8 @@ describe("sem prop e sem chave = o banner de sempre", () => {
             size: STANDARD,
             requestOptions: {networkExtras: {collapsible: "bottom"}},
             unitId: "ca-app-pub-1/banner",
+            onAdLoaded: expect.any(Function),
+            onAdFailedToLoad: expect.any(Function),
             onPaid: expect.any(Function),
         });
         expect(JSON.stringify(props.requestOptions)).toBe('{"networkExtras":{"collapsible":"bottom"}}'); // é o texto que vai ao nativo
@@ -211,6 +226,43 @@ describe("recolhível pelo Remote Config", () => {
         await mount();
         session.remote = {...session.remote, is_ads_enabled: true};
         expect(await request()).toEqual([STANDARD, "bottom"]);
+    });
+});
+
+describe("lugar guardado no iPhone", () => {
+    test("do pedido até o anúncio chegar, do tamanho que ele vai ter; depois, o tamanho é o do BannerAd", async () => {
+        for (const [size, height] of [["large", 138], ["standard", 68]]) {
+            const {render, reserved} = await mount({size});
+            expect(reserved()).toMatchObject({width: 440, height});
+            render().onAdLoaded({width: 440, height});
+            expect(reserved()).toBeUndefined();
+        }
+    });
+
+    test("1ª carga sem anúncio: não sobra espaço vazio, e o BannerAd continua montado para a próxima tentativa", async () => {
+        const {render, reserved} = await mount({size: "large"});
+        render().onAdFailedToLoad(new Error("no-fill"));
+        expect(reserved()).toBeUndefined();
+        expect(render().unitId).toBe("ca-app-pub-1/banner");
+    });
+
+    test("Android: a altura vem do próprio BannerAd", async () => {
+        device.OS = "android";
+        expect((await mount({size: "large"})).reserved()).toBeUndefined();
+    });
+
+    test("a altura é a do SDK do Google (medida na 13.13): em pé, e deitado numa tela de 440", () => {
+        const measured: Array<[number, number, number]> = [
+            [320, 50, 100], [350, 55, 109], [360, 56, 113], [375, 59, 117], [390, 61, 122], [393, 61, 123], [402, 63, 126],
+            [414, 65, 129], [420, 66, 131], [428, 67, 134], [430, 67, 134], [440, 68, 138], [480, 68, 150], [500, 68, 150],
+            [600, 77, 150], [678, 84, 150], [694, 86, 150], [744, 90, 150], [834, 90, 150], [1032, 90, 150],
+        ];
+        for (const [width, standard, large] of measured) {
+            expect([width, bannerHeight("standard", width, 1366), bannerHeight("large", width, 1366)]).toEqual([width, standard, large]);
+        }
+        for (const width of [568, 844, 956]) {
+            expect([bannerHeight("standard", width, 440), bannerHeight("large", width, 440)]).toEqual([66, 88]);
+        }
     });
 });
 

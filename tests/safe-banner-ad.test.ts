@@ -20,6 +20,9 @@ mock.module("react", () => ({
 }));
 mock.module("react/jsx-runtime", () => ({jsx: element, jsxs: element, Fragment: "Fragment"}));
 mock.module("react/jsx-dev-runtime", () => ({jsxDEV: element, Fragment: "Fragment"}));
+const View = () => null;
+const device = {OS: "ios", width: 393, height: 852};
+mock.module("react-native", () => ({Platform: {get OS() { return device.OS; }}, View, useWindowDimensions: () => device}));
 const BannerAd = () => null;
 mock.module("react-native-google-mobile-ads", () => ({
     BannerAd,
@@ -54,11 +57,15 @@ const render = () => {
     hook = 0;
     const outer: any = BannerAdComponent({});
     if (outer === null) return null;
-    const banner = outer.type(outer.props);
-    if (banner === null) return null;
-    expect(banner.type).toBe(BannerAd);
-    return banner.props;
+    const inner = outer.type(outer.props);
+    if (inner === null) return null;
+    const slot = inner.type(inner.props);
+    expect([slot.type, slot.props.children.type]).toEqual([View, BannerAd]);
+    reserved = slot.props.style;
+    return slot.props.children.props;
 };
+/** O tamanho guardado para o banner no último render; undefined = o do próprio BannerAd. */
+let reserved: {width: number; height: number} | undefined;
 
 beforeEach(() => {
     states = [];
@@ -69,6 +76,7 @@ beforeEach(() => {
     session.consentCalls = 0;
     (globalThis as any).isAdsEnabled = true;
     (globalThis as any).adUnits = {banner: "ca-app-pub-1/banner"};
+    device.OS = "ios";
 });
 
 test("monta com o BannerAd (espaço reservado enquanto carrega) e continua depois do onAdLoaded", async () => {
@@ -76,8 +84,17 @@ test("monta com o BannerAd (espaço reservado enquanto carrega) e continua depoi
     const loading = render();
     expect(loading.unitId).toBe("ca-app-pub-1/banner");
     expect(loading.size).toBe("ANCHORED_ADAPTIVE_BANNER");
-    loading.onAdLoaded({width: 411, height: 62});
+    expect(reserved).toEqual({width: 393, height: 61});
+    loading.onAdLoaded({width: 393, height: 61});
     expect(render()).not.toBeNull();
+    expect(reserved).toBeUndefined();
+});
+
+test("Android: quem reserva a altura é o próprio BannerAd", async () => {
+    device.OS = "android";
+    await mount();
+    expect(render()).not.toBeNull();
+    expect(reserved).toBeUndefined();
 });
 
 test("1ª carga sem anúncio: o BannerAd sai da árvore (sem espaço vazio e sem AdView escondido)", async () => {

@@ -1323,6 +1323,9 @@ abrir. A lib já trata as duas gerações (seção 2.4).
   aberto e vale na próxima vez. O obrigatório (`shouldForceUpdate`) continua como era: espera o download e reinicia no splash.
 - **Banner grande (1.5.13):** `<BannerAdComponent size="large" />` (ou `banner_size` no Remote Config) e `placement="top"` para
   o banner do topo. Alturas para reservar a faixa no README.
+- **O banner guarda o lugar dele no iPhone (1.5.14):** enquanto carrega, o `banner-ad` e o `safe-banner-ad` já ocupam a altura
+  final (no Android já era assim); sem anúncio na 1ª carga, o espaço sai. O recolhível de pé de tela, que no iPhone entrava
+  sem abrir, agora abre grande. Nada muda no código do app.
 - Pré-carga e espera máxima dos anúncios: chaves opcionais do `utils` (§5.4), desligadas por padrão; nada muda no
   código do app.
 - Review local do app pode coexistir com overlay da lib — controle via `review_type` no RC para não double-prompt

@@ -6,6 +6,7 @@ import {PremiumUtils} from "./PremiumUtils";
 import {logAdRevenue} from "./ad-revenue";
 import {bannerConfirmed} from "./safe-banner-ad";
 import {chooseBannerFormat, type BannerFormat} from "./banner-options";
+import {BannerSlot} from "./banner-slot";
 import type {BannerPlacement, BannerSize} from "./types";
 
 type Props = {
@@ -35,6 +36,7 @@ export default function BannerAdComponent({unitId, tag, size, placement}: Props)
     const placementId = placementIdRef.current;
 
     const [isBlocked, setIsBlocked] = useState(() => isPlacementBlocked(placementId));
+    const [isLoading, setIsLoading] = useState(true);
     // Tamanho e recolhível deste banner, decididos uma vez, logo antes do pedido: trocar depois recarregaria o anúncio.
     const formatRef = useRef<BannerFormat>({size: "standard", collapsible: "bottom"});
 
@@ -79,13 +81,17 @@ export default function BannerAdComponent({unitId, tag, size, placement}: Props)
     const {size: bannerSize, collapsible} = formatRef.current;
     return (
         IS_ADS_ENABLED && (
-            <BannerAd
-                size={bannerSize === "large" ? BannerAdSize.LARGE_ANCHORED_ADAPTIVE_BANNER : BannerAdSize.ANCHORED_ADAPTIVE_BANNER}
-                requestOptions={collapsible ? {networkExtras: {collapsible}} : undefined}
-                unitId={bannerUnitId}
-                // ILRD: receita da impressão (valor/moeda/precisão) — ver utils/ad-revenue.ts.
-                onPaid={(e) => logAdRevenue("banner", placementId, e)}
-            />
+            <BannerSlot size={bannerSize} isLoading={isLoading}>
+                <BannerAd
+                    size={bannerSize === "large" ? BannerAdSize.LARGE_ANCHORED_ADAPTIVE_BANNER : BannerAdSize.ANCHORED_ADAPTIVE_BANNER}
+                    requestOptions={collapsible ? {networkExtras: {collapsible}} : undefined}
+                    unitId={bannerUnitId}
+                    onAdLoaded={() => setIsLoading(false)}
+                    onAdFailedToLoad={() => setIsLoading(false)}
+                    // ILRD: receita da impressão (valor/moeda/precisão) — ver utils/ad-revenue.ts.
+                    onPaid={(e) => logAdRevenue("banner", placementId, e)}
+                />
+            </BannerSlot>
         )
     );
 }

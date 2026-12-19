@@ -975,8 +975,9 @@ ocupa, em pontos, com o aparelho em pé e o banner na largura toda (calculada pe
 Nota: no Android com a `react-native-google-mobile-ads` 17.3 ou mais nova, `standard` e `large` são o mesmo tamanho grande (ela
 trata os dois nomes igual). Lá a prop só faz diferença com uma versão mais velha (aí o `standard` é 56 e 64).
 
-O tamanho é conhecido antes de o anúncio chegar, então o conteúdo não pula quando ele carrega. Para reservar a faixa já no 1º
-render, antes de a lib confirmar que há anúncio, use as alturas da tabela.
+O lugar do banner fica guardado enquanto o anúncio carrega, com a altura da tabela, então o conteúdo não pula; se a 1ª carga
+não tiver anúncio, o espaço sai. (No iPhone isso só vale a partir da 1.5.14: antes o banner tinha tamanho zero até o anúncio
+chegar.) Para reservar a faixa já no 1º render, antes de a lib confirmar que há anúncio, use as alturas da tabela.
 
 **Banner que abre grande (recolhível).** O banner abre por cima da tela e a pessoa minimiza na seta; fechado, fica na altura da
 tabela. Já era o padrão e vale nos dois tamanhos, no iPhone e no Android. `placement` diz em que ponta da tela o banner está
@@ -984,7 +985,9 @@ tabela. Já era o padrão e vale nos dois tamanhos, no iPhone e no Android. `pla
 Remote Config, `banner_collapsible_enabled: false` desliga e `banner_collapsible_min_interval_seconds` põe um intervalo mínimo
 entre dois deles. O Google não recomenda pedir o recolhível em todo banner (atrapalha quem usa) e, para a atualização automática
 desse formato, sugere 180 s ou mais: um bom ponto de partida para o intervalo. Nem todo pedido volta recolhível: só a demanda
-do próprio Google tem esse formato, e rede de mediação mostra o banner comum.
+do próprio Google tem esse formato, e rede de mediação mostra o banner comum. No iPhone o SDK só abre o banner que já está no
+lugar dele quando o anúncio chega; antes da 1.5.14, num banner de pé de tela, ele vinha recolhível e não abria. Para testar, o
+bloco de teste recolhível do Google no iPhone é `ca-app-pub-3940256099942544/8388050270` (o `TestIds.BANNER` não abre).
 
 **`expo-utils/utils/safe-banner-ad` (desde a 1.5.6):** o banner reserva o espaço enquanto carrega, então o anúncio entra sem mover o conteúdo (orientação do AdMob: reservar o espaço ao carregar a tela). Se a 1ª carga não tiver anúncio (no fill), o `BannerAd` sai da árvore e não sobra espaço em branco; nova tentativa só quando o componente montar de novo. Depois do 1º anúncio, falha de refresh é ignorada e o anúncio anterior continua na tela. As props `size` e `placement` e as chaves `banner_*` valem só para o `banner-ad`. (A 1.5.5 deixava o banner com altura 0 até carregar: o anúncio entrava empurrando o conteúdo e um refresh que falhava escondia o anúncio carregado. Não use a 1.5.5.)
 

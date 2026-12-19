@@ -3,6 +3,7 @@ import {BannerAd, BannerAdSize, TestIds} from "react-native-google-mobile-ads";
 import Utils, {expoUtilsLog, whenAdsConsentReady} from "./Utils";
 import {PremiumUtils} from "./PremiumUtils";
 import {logAdRevenue} from "./ad-revenue";
+import {BannerSlot} from "./banner-slot";
 
 /**
  * Banner protegido contra o erro “The specified child already has a parent…”.
@@ -13,22 +14,24 @@ import {logAdRevenue} from "./ad-revenue";
  *  • reserva o espaço enquanto carrega e sai da tela se a 1ª carga não tiver anúncio (no fill).
  */
 const SafeBanner = memo(({unitId}: {unitId: string | undefined}) => {
-    // carregando: o BannerAd já reserva a altura do tamanho adaptativo (o nativo manda onSizeChange antes do
-    // anúncio), então o anúncio entra sem mover o conteúdo, como o AdMob pede (reservar o espaço ao carregar).
+    // carregando: a altura do tamanho adaptativo já está reservada (BannerSlot no iPhone; no Android o próprio BannerAd),
+    // então o anúncio entra sem mover o conteúdo, como o AdMob pede (reservar o espaço ao carregar).
     // aberto: depois do 1º anúncio, falha de refresh é ignorada; o AdView continua mostrando o anúncio anterior.
     // falhou: a 1ª carga não teve anúncio; o BannerAd sai da árvore (o AdView é destruído), sem espaço em branco
     // e sem anúncio escondido. Nova tentativa só quando o componente montar de novo.
     const [status, setStatus] = useState<"carregando" | "aberto" | "falhou">("carregando");
     if (status === "falhou") return null;
     return (
-        <BannerAd
-            unitId={__DEV__ ? TestIds.BANNER : unitId!}
-            size={BannerAdSize.ANCHORED_ADAPTIVE_BANNER}
-            onAdLoaded={() => setStatus("aberto")}
-            onAdFailedToLoad={() => setStatus((s) => (s === "aberto" ? s : "falhou"))}
-            // ILRD: receita da impressão (valor/moeda/precisão) — ver utils/ad-revenue.ts.
-            onPaid={(e) => logAdRevenue("banner", "safe-banner", e)}
-        />
+        <BannerSlot size="standard" isLoading={status === "carregando"}>
+            <BannerAd
+                unitId={__DEV__ ? TestIds.BANNER : unitId!}
+                size={BannerAdSize.ANCHORED_ADAPTIVE_BANNER}
+                onAdLoaded={() => setStatus("aberto")}
+                onAdFailedToLoad={() => setStatus((s) => (s === "aberto" ? s : "falhou"))}
+                // ILRD: receita da impressão (valor/moeda/precisão) — ver utils/ad-revenue.ts.
+                onPaid={(e) => logAdRevenue("banner", "safe-banner", e)}
+            />
+        </BannerSlot>
     );
 });
 
