@@ -1,4 +1,4 @@
-export {default as Utils, initHotUpdater, isRevenueCatActive, queueAlert, expoUtilsWarn, expoUtilsLog, withPermissionPrompt} from "./utils/Utils";
+export {default as Utils, initHotUpdater, isRevenueCatActive, queueAlert, expoUtilsWarn, expoUtilsLog, withPermissionPrompt, fetchRemoteConfig} from "./utils/Utils";
 export {default} from "./utils/Utils";
 export {getHotUpdater, getRunningBundleId, hotUpdaterGeneration} from "./utils/hot-updater";
 export type {HotUpdaterGeneration, InitHotUpdaterOptions} from "./utils/hot-updater";
@@ -13,6 +13,8 @@ export {generatePlacementId, isPlacementBlocked, setCurrentRoute, getCurrentRout
 export {logAdRevenue} from "./utils/ad-revenue";
 export {isAppOpenOnScreen, whenLaunchAppOpenSettled} from "./utils/appopen-ads";
 export {lastFullscreenAdClosedAt, withoutAppOpen} from "./utils/fullscreen-guard";
+export {onPushOpened} from "./utils/push-open";
+export type {PushMessage} from "./utils/push-open";
 export {logUtilsEvent, setUtilsUserId, setUtilsUserProperty} from "./utils/analytics";
 export type {AnalyticsParams} from "./utils/analytics";
 export {setRevenueCatAttributes, scheduleRcSync, getContextAttributes} from "./utils/attribution";

@@ -5,7 +5,7 @@ import {logUtilsEvent, type AnalyticsParams} from "./analytics";
 //
 //   push_received     app em foreground (onMessage)
 //   push_received_bg  app em background/fechado (setBackgroundMessageHandler)
-//   push_opened       usuário tocou na notificação — open_state: background | quit
+//   push_opened       usuário tocou na notificação — open_state: background | quit | foreground (botão "Ver" do alerta)
 //
 // Params comuns: fcm_message_id, fcm_topic, title, push_id, latency_s (envio → recebimento/abertura).
 // NUNCA `topic` / `message_id`: o SDK envia, mas o GA4 some com eles (medido em 24/09/2026 no
@@ -20,6 +20,8 @@ import {logUtilsEvent, type AnalyticsParams} from "./analytics";
 // intercepta toda mensagem (BroadcastReceiver) e o handler de background roda sempre.
 
 const LAST_OPENED_KEY = "@expo_utils_last_push_opened";
+
+export type PushOpenState = "background" | "quit" | "foreground";
 
 // Identificador estável da notificação, escolhido pelo SENDER (ex.: data: {push_id: "123"}).
 // O message_id do FCM não serve para isso em envio por tópico: o id que a API devolve ao
@@ -48,7 +50,7 @@ export const logPushReceived = (remoteMessage: any, appState: "foreground" | "ba
  * `push_opened`, no máximo 1x por notificação: o getInitialNotification pode devolver a MESMA
  * mensagem de novo (reload do JS, iOS), então o último message_id aberto fica persistido.
  */
-export const logPushOpened = async (remoteMessage: any, openState: "background" | "quit"): Promise<void> => {
+export const logPushOpened = async (remoteMessage: any, openState: PushOpenState): Promise<void> => {
     try {
         if (!remoteMessage) return;
         const messageId = String(remoteMessage?.messageId ?? "");

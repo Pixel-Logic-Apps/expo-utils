@@ -184,6 +184,10 @@ A config é a da abertura e só muda escondida (`resume_config` no bloco `utils`
   só muda se o `is_ads_enabled` mudou, e religar só vale se o UMP e o `initialize` da sessão já rodaram (senão, na
   próxima abertura).
 
+Para ler a config nova sem trocar a da sessão (as datas de um calendário na volta ao app ou no toque de um aviso,
+por exemplo), use `fetchRemoteConfig()` (1.5.15+): devolve `{utils, screens}` buscados agora, ou `null` se a busca
+falhar, e não mexe nos globais nem nos anúncios. O app decide o que usar dela.
+
 Quem liga é o layout: o `ExpoUtilsLayout` já remonta o que está dentro dele; layout próprio usa o hook como `key` do
 navegador (sem o hook, o `on_leave` não troca nada):
 
@@ -497,7 +501,7 @@ O expo-utils registra no Firebase Analytics cada push **recebida** e cada push *
 |--------|---------------|------------|
 | `push_received` | App em foreground recebe a notificação | iOS + Android |
 | `push_received_bg` | App em background recebe a notificação | Android (iOS apenas com `content-available: 1`) |
-| `push_opened` | Usuário **tocou** na notificação — `open_state`: `background` (app estava em 2º plano) ou `quit` (a notificação abriu o app) | iOS + Android |
+| `push_opened` | Usuário **tocou** na notificação — `open_state`: `background` (app estava em 2º plano), `quit` (a notificação abriu o app) ou `foreground` (tocou em "Ver" no alerta, com o app aberto) | iOS + Android |
 
 ### Parâmetros (os três eventos)
 
@@ -509,6 +513,30 @@ O expo-utils registra no Firebase Analytics cada push **recebida** e cada push *
 - `app_state` (recebidas) / `open_state` (abertas)
 
 `push_opened` sai no máximo 1x por notificação (o `getInitialNotification` pode devolver a mesma mensagem de novo num reload).
+
+#### Abrir a tela do aviso: `onPushOpened` (1.5.15+)
+
+App que leva a pessoa a uma tela pelo toque usa `onPushOpened` e **não** chama `getInitialNotification` nem
+`onNotificationOpenedApp` por conta própria. O iPhone entrega o toque do app fechado uma vez só, e a lib lê primeiro:
+com o app open da abertura no meio, o app que lia depois ficava sem o toque e abria no Início.
+
+```tsx
+import {onPushOpened} from "expo-utils";
+
+useEffect(() => {
+    if (!pronto) return;
+    return onPushOpened(
+        (mensagem) => abrirRota(mensagem.data),
+        (mensagem) => rotaDoAviso(mensagem.data) !== null, // canOpen: o alerta do app aberto ganha "Ver"
+    );
+}, [pronto]);
+```
+
+- O toque do app fechado fica guardado até alguém ouvir, e cada toque chega uma vez só.
+- Com o app aberto, o alerta mostra o título e o texto da notificação. Se algum `canOpen` aceitar a mensagem (sem
+  `canOpen`, aceita todas), o alerta tem "Ver" e "Fechar", e o "Ver" vale como toque (`open_state: "foreground"`). Sem
+  ninguém em `onPushOpened`, só "OK", como antes.
+- `ensureApnsReady` não guarda mais a falha: se o código da Apple não chegou, a próxima chamada tenta de novo.
 
 **Taxa de abertura** = `push_opened` ÷ (`push_received` + `push_received_bg`), agrupando por `push_id`. Enquanto o sender não mandar um id, agrupe por `title`. Para ter o id exato, inclua no payload do FCM:
 
@@ -680,6 +708,12 @@ const userEarnedReward = await LoadAdsManager.showRewarded();
 if (userEarnedReward) {
     // Dar recompensa ao usuário
 }
+
+// Antes de liberar um resultado (1.5.15+): espera no máximo 12 s para carregar e só resolve quando o anúncio fecha
+await LoadAdsManager.showRewarded(undefined, "consulta", {maxWaitMs: 12000, untilClosed: true});
+// maxWaitMs: não carregou nesse tempo, resolve false e não mostra mais, nem se carregar depois.
+// untilClosed: resolve só no fechamento (true se a recompensa saiu). Sem ele, resolve true na recompensa, com o
+// anúncio ainda na tela: o que o app abrir nessa hora (pedido de avaliação, por exemplo) fica embaixo do anúncio.
 
 // Banner fixo na tela
 <BannerAdComponent />

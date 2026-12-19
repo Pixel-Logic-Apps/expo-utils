@@ -94,7 +94,10 @@ em SDK de terceiro, leia o fonte de verdade (os `Pods/` e AARs dos apps locais),
   Nunca gravar valor provisorio nesses campos.
 - **Push**: `push_received` (foreground), `push_received_bg` (background) e `push_opened`
   (`onNotificationOpenedApp` + `getInitialNotification`, dedup pelo ultimo message id persistido) em
-  `utils/push-analytics.ts`. O `fcm_message_id` NAO casa sender × aparelho em envio por topico — o id de
+  `utils/push-analytics.ts`. O toque e lido UMA vez, no comeco do `prepare`, e chega ao app por `onPushOpened`
+  (`utils/push-open.ts`, 1.5.15): o do app fechado fica guardado ate alguem ouvir. O alerta do app aberto mostra o
+  titulo e ganha "Ver"/"Fechar" quando algum `canOpen` aceita (`open_state: foreground`). O app nunca le o toque
+  pelo RNFB: o iPhone entrega o do app fechado uma vez so. O `fcm_message_id` NAO casa sender × aparelho em envio por topico — o id de
   correlacao e o `push_id` que o sender manda em `data`. Limites de plataforma documentados no README.
   **Nunca nomear parametro `topic` ou `message_id`**: o SDK envia e o GA4 some com eles (medido em 24/09/2026 —
   o log `FA-SVC` tinha os dois, o DebugView nao; colidem com os params do `notification_receive` do FCM). Por isso
@@ -488,7 +491,7 @@ Handles Google Mobile Ads with automatic premium user detection:
 
 - Premium check unificado via `PremiumUtils.getIsPremiumStatus()` (DEV: `@isPremium`; produção: RevenueCat — ver "Premium User Detection")
 - Respects `global.isAdsEnabled` and `global.remoteConfigUtils.is_ads_enabled`
-- Provides `showInterstitial()` and `showRewarded()` methods — **contrato: nunca penduram nem lançam** (resolve `true` = fluxo segue [fechou ad/premium/ads off/bloqueado/sem unitId], `false` = erro de ad). O executor antigo (`new Promise(async ...)`) engolia exceções (ex.: `createForAdRequest(undefined)`) e o `await` do app travava pra sempre.
+- Provides `showInterstitial()` and `showRewarded(unitId?, tag?, {maxWaitMs, untilClosed})` methods (opções na 1.5.15: `maxWaitMs` desiste se não carregar a tempo e não mostra depois; `untilClosed` resolve só no fechamento) — **contrato: nunca penduram nem lançam** (resolve `true` = fluxo segue [fechou ad/premium/ads off/bloqueado/sem unitId], `false` = erro de ad). O executor antigo (`new Promise(async ...)`) engolia exceções (ex.: `createForAdRequest(undefined)`) e o `await` do app travava pra sempre.
 - Banners retornam `null` sem `unitId` (o `<BannerAd>` lança no render se receber undefined)
 - **Banner (`banner-ad.tsx`, 1.5.13):** props `size` (`standard` | `large`) e `placement` (`bottom` | `top`); chaves `banner_size`, `banner_collapsible_enabled` e `banner_collapsible_min_interval_seconds`. A escolha fica em `utils/banner-options.ts` (só tipos e conta) e roda **uma vez por banner, logo antes do pedido**: escolher de novo depois recarregaria o anúncio. Sem prop e sem chave, o `BannerAd` recebe os mesmos argumentos de sempre (travado em `tests/banner-ad.test.ts`).
 - **Lugar do banner (`banner-slot.tsx`, 1.5.14):** os dois banners da lib ficam dentro do `BannerSlot`, que no iPhone guarda largura e altura (`bannerHeight`, a conta do SDK) até a 1ª carga terminar. Não tire: na arquitetura nova o nativo da RNGMA manda o `onSizeChange` da montagem antes de ter `_eventEmitter`, o aviso se perde e o `BannerAd` fica 0x0 até o `onAdLoaded`; num pé de tela o banner nasce por baixo da barra e o SDK não abre o recolhível (`isCollapsible` vem `YES`, e mesmo assim ele entra pequeno).

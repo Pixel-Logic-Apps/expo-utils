@@ -82,7 +82,8 @@ import {refreshAttributionAfterAtt, runAttributionPhase1, runAttributionPhase2, 
 import {createPermissionGate, createPermissionLock, TIMED_OUT, withActiveLimit, withTimeout, type PermissionFlow} from "./permission-gate";
 import {createResumeConfig, type ConfigSnapshot} from "./resume-config";
 import {addAppLifecycleListener, APP_LIFECYCLE_MODULE, pickAppLifecycleSource} from "./app-lifecycle";
-import {logPushOpened, logPushReceived} from "./push-analytics";
+import {logPushOpened, logPushReceived, type PushOpenState} from "./push-analytics";
+import {canOpenPush, notePushOpened, type PushMessage} from "./push-open";
 import {getRevenueCatStatus as classifyRevenueCatStatus, syncRcStatus, type RcStatus} from "./rc-status";
 import {showRetentionPreview} from "./retention-events";
 import {parsePlayStoreVersion} from "./store-version";
@@ -179,9 +180,32 @@ export const initHotUpdater = (target?: string | object | null, options?: InitHo
     return runHotUpdater(target, {beforeReload: () => Utils.getRemoteConfigUtils(), ...options});
 };
 
-// Memoiza o portão de APNs: o token (ou a ausência dele) não muda dentro de uma sessão,
-// então pollamos uma única vez e reusamos o resultado em requestFCMToken/setupMessagingTopics/etc.
+// Memoiza o portão de APNs: com o token na mão, ou no simulador (onde ele nunca vem), a resposta vale a sessão inteira, para
+// requestFCMToken/setupMessagingTopics/etc. Token que não chegou no aparelho (internet ruim na abertura) não fica guardado.
 let apnsReadyPromise: Promise<boolean> | null = null;
+
+// Toque em notificação (onPushOpened, utils/push-open.ts): ouvido desde o começo do boot. Antes saía depois do token e dos
+// tópicos, que podem levar 10 s. O `quit` é lido primeiro: no iPhone o mesmo toque vem pelos dois caminhos, e vale o primeiro.
+let pushOpenedStarted = false;
+const handlePushOpened = (message: any, openState: PushOpenState) => {
+    if (notePushOpened(message)) void logPushOpened(message, openState);
+};
+const startPushOpened = () => {
+    if (pushOpenedStarted) return;
+    pushOpenedStarted = true;
+    try {
+        const messaging = getMessaging(getApp());
+        getInitialNotification(messaging)
+            .then((message) => handlePushOpened(message, "quit"))
+            .catch((e) => expoUtilsWarn("getInitialNotification:", e))
+            .then(() => {
+                onNotificationOpenedApp(messaging, (message) => handlePushOpened(message, "background"));
+            })
+            .catch((e) => expoUtilsWarn("onNotificationOpenedApp:", e));
+    } catch (e) {
+        expoUtilsWarn("push opened:", e);
+    }
+};
 
 // Boot: appConfig/appStrings capturados no prepare() e usados pelo Utils.handleReady
 // (chamado via <View onLayout={Utils.handleReady} />). bootDone garante que rode 1x.
@@ -273,15 +297,19 @@ export const isRevenueCatActive = (): Promise<boolean> => {
 // iOS descarta Alert.alert sobrepostos (RN não enfileira UIAlertController) — o 2º some.
 // Fila simples: cada alert só aparece quando o anterior foi fechado.
 let alertQueue: Promise<void> = Promise.resolve();
-export const queueAlert = (title: string, message?: string) => {
+/** `action`: um 2º botão, que fecha o alerta e roda o `onPress`; o de fechar usa o `closeText`. */
+export const queueAlert = (title: string, message?: string, action?: {text: string; closeText: string; onPress: () => void}) => {
     alertQueue = alertQueue
         .then(
             () =>
                 new Promise<void>((resolve) => {
-                    Alert.alert(title, message, [{text: "OK", onPress: () => resolve()}], {
-                        cancelable: true,
-                        onDismiss: () => resolve(),
-                    });
+                    const close = {text: action?.closeText ?? "OK", onPress: () => resolve()};
+                    const run = () => {
+                        resolve();
+                        action?.onPress();
+                    };
+                    const buttons = action ? [{...close, style: "cancel" as const}, {text: action.text, onPress: run}] : [close];
+                    Alert.alert(title, message, buttons, {cancelable: true, onDismiss: () => resolve()});
                 }),
         )
         .catch(() => {});
@@ -867,9 +895,15 @@ let storeGatePromise: Promise<boolean> | null = null;
 // de app várias vezes seguidas não disparar uma busca por troca.
 const RESUME_MIN_INTERVAL_MS = 30_000;
 
-// Busca a config de novo, na saída do app. Sem gravar settings/defaults: no iOS o setter cancela o fetch em voo, e o
-// intervalo 0 já foi gravado na abertura. Falhou (sem rede, limite do Firebase): null, e a config fica como está.
-const refreshRemoteConfig = async (): Promise<ConfigSnapshot | null> => {
+/**
+ * Busca o Remote Config agora e devolve os blocos `utils` e `screens`, sem trocar a config da sessão (ela só muda escondida:
+ * utils/resume-config.ts). Serve para o dado que pode mudar na frente da pessoa, como uma data ou um valor. Falhou (sem rede,
+ * limite do Firebase): null. Cada chamada é uma ida à rede: quem chama cuida do intervalo.
+ *
+ * @example const novo = await fetchRemoteConfig(); if (novo) setDatas(novo.screens.calendario);
+ */
+// Sem gravar settings/defaults: no iOS o setter cancela o fetch em voo, e o intervalo 0 já foi gravado na abertura.
+export const fetchRemoteConfig = async (): Promise<ConfigSnapshot | null> => {
     try {
         const remoteConfig = getRemoteConfig(getApp());
         await fetchAndActivate(remoteConfig);
@@ -945,6 +979,7 @@ const runStoreGate = async (): Promise<boolean> => {
  * addCustomerInfoUpdateListener. Nunca rejeita: cada bloco é isolado em try/catch próprio.
  */
 const runPrepare = async (appConfig?: any, appStrings?: AppStrings): Promise<void> => {
+    startPushOpened();
     initAdRevenue();
     try {
         LogBox.ignoreAllLogs(true);
@@ -1273,7 +1308,7 @@ const Utils = {
         addAppLifecycleListener(
             createResumeConfig({
                 mode: () => (global as any).remoteConfigUtils?.resume_config,
-                refresh: refreshRemoteConfig,
+                refresh: fetchRemoteConfig,
                 current: currentConfig,
                 apply: (next) => {
                     applyRemoteConfig(next);
@@ -1426,8 +1461,9 @@ const Utils = {
      */
     ensureApnsReady: async (timeoutMs = 10000): Promise<boolean> => {
         if (Platform.OS !== "ios") return true; // Android não usa APNs
-        if (apnsReadyPromise) return apnsReadyPromise; // pollamos só 1x por sessão
-        apnsReadyPromise = (async () => {
+        if (apnsReadyPromise) return apnsReadyPromise; // chamadas juntas dividem a mesma tentativa
+        let retry = false;
+        const attempt = (async () => {
             try {
                 // Em simulador/emulador o APNS NUNCA chega — pulamos o poll INTEIRO. Isso zera o
                 // spam nativo "getAPNSToken - Simulator without APNS support" (cada getAPNSToken
@@ -1459,15 +1495,22 @@ const Utils = {
                 }
                 if (!apnsToken) {
                     expoUtilsWarn("APNS token indisponível (ex.: simulador sem push) — pulando FCM token/tópicos.");
+                    retry = true;
                     return false;
                 }
                 return true;
             } catch (e) {
                 expoUtilsWarn("ensureApnsReady:", e);
+                retry = true;
                 return false;
             }
         })();
-        return apnsReadyPromise;
+        apnsReadyPromise = attempt;
+        // Não chegou: a próxima chamada tenta de novo (a pessoa liga os avisos depois, já com internet).
+        attempt.then(() => {
+            if (retry) apnsReadyPromise = null;
+        });
+        return attempt;
     },
 
     requestFCMToken: async () =>{
@@ -1493,14 +1536,8 @@ const Utils = {
                     await experimentalSetDeliveryMetricsExportedToBigQueryEnabled(messaging, true);
                 } catch (e) { expoUtilsWarn("setDeliveryMetricsExportToBigQuery:", e); }
 
-                // Push ABERTA (toque na notificação): app em background → onNotificationOpenedApp;
-                // app fechado → getInitialNotification (a notificação que abriu o app).
-                try {
-                    onNotificationOpenedApp(messaging, (remoteMessage) => { logPushOpened(remoteMessage, "background"); });
-                    getInitialNotification(messaging)
-                        .then((remoteMessage) => logPushOpened(remoteMessage, "quit"))
-                        .catch((e) => expoUtilsWarn("getInitialNotification:", e));
-                } catch (e) { expoUtilsWarn("push opened tracking:", e); }
+                // Push ABERTA (toque na notificação): o prepare já ouve desde o começo; aqui é para quem chama isto sem ele.
+                startPushOpened();
 
                 // Foreground message handler with analytics tracking
                 onMessage(messaging, async (remoteMessage) => {
@@ -1508,9 +1545,17 @@ const Utils = {
                     if (remoteMessage.notification) {
                         const languageCode = safeGetLocales()[0]?.languageCode ?? "en";
                         const messages = getLocalizedMessages(languageCode);
+                        const {title, body} = remoteMessage.notification;
+                        const message = remoteMessage as PushMessage;
                         // Enfileirado: 2 pushes seguidos em foreground não perdem o 2º alert (iOS
-                        // descarta UIAlertController sobreposto).
-                        queueAlert(messages.newMessage, remoteMessage.notification.body);
+                        // descarta UIAlertController sobreposto). "Ver" só quando o app abre a mensagem (onPushOpened).
+                        queueAlert(
+                            title || messages.newMessage,
+                            body,
+                            canOpenPush(message)
+                                ? {text: messages.openMessage, closeText: messages.closeMessage, onPress: () => handlePushOpened(message, "foreground")}
+                                : undefined,
+                        );
                     }
                 });
 

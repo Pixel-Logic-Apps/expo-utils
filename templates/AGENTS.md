@@ -327,6 +327,8 @@ reimplementa nada disso.
   conta como receita e duplica o `in_app_purchase` automático.
 - Instalar `expo-notifications` sem testar no iOS: ele toma o delegate de notificações e pode
   calar o `push_opened`.
+- Ler o toque do aviso com `getInitialNotification`/`onNotificationOpenedApp` do RNFB: o iPhone
+  entrega o toque do app fechado uma vez só, e a lib lê primeiro. Use `onPushOpened` (abaixo).
 
 **Esperado no app:**
 
@@ -341,3 +343,5 @@ reimplementa nada disso.
   customer no dashboard (o ID sai no log `RC appUserID`), não o log local.
 - Sender de push: mandar `data: {push_id: "<id>"}` junto da notificação — é o que permite calcular
   a taxa de abertura por notificação (`push_opened` ÷ `push_received`).
+- Aviso que abre uma tela: `onPushOpened(abrir, podeAbrir)` do `expo-utils`, depois do app pronto.
+  Com `podeAbrir`, o alerta do app aberto ganha "Ver" e "Fechar".

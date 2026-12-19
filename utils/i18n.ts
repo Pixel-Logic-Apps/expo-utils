@@ -88,6 +88,9 @@ export interface Translations {
     updateMessage: string;
     updateNow: string;
     newMessage: string;
+    /** Botões do alerta de uma notificação que chega com o app aberto (`onPushOpened`). */
+    openMessage: string;
+    closeMessage: string;
     retention: RetentionTranslations;
 }
 
@@ -99,6 +102,8 @@ export const translations: Record<string, Translations> = {
         updateMessage: "Uma nova versão está disponível. Por favor, atualize para continuar usando o aplicativo.",
         updateNow: "Atualizar Agora",
         newMessage: "Nova Mensagem",
+        openMessage: "Ver",
+        closeMessage: "Fechar",
         retention: {
             lostHeader: "Seu teste grátis foi cancelado",
             lostBody: "Os anúncios voltaram. Reative a assinatura para continuar usando o {app} sem anúncios.",
@@ -178,6 +183,8 @@ export const translations: Record<string, Translations> = {
         updateMessage: "A new version is available. Please update to continue using the app.",
         updateNow: "Update Now",
         newMessage: "New Message",
+        openMessage: "View",
+        closeMessage: "Close",
         retention: {
             lostHeader: "Your free trial was canceled",
             lostBody: "Ads are back. Reactivate your subscription to keep using {app} without ads.",
@@ -257,6 +264,8 @@ export const translations: Record<string, Translations> = {
         updateMessage: "Una nueva versión está disponible. Por favor, actualiza para continuar usando la aplicación.",
         updateNow: "Actualizar Ahora",
         newMessage: "Nuevo Mensaje",
+        openMessage: "Ver",
+        closeMessage: "Cerrar",
         retention: {
             lostHeader: "Tu prueba gratuita se canceló",
             lostBody: "Los anuncios volvieron. Reactiva la suscripción para seguir usando {app} sin anuncios.",
@@ -337,6 +346,8 @@ export const translations: Record<string, Translations> = {
             "Une nouvelle version est disponible. Veuillez mettre à jour pour continuer à utiliser l'application.",
         updateNow: "Mettre à jour maintenant",
         newMessage: "Nouveau Message",
+        openMessage: "Voir",
+        closeMessage: "Fermer",
         retention: {
             lostHeader: "Votre essai gratuit a été annulé",
             lostBody: "Les publicités sont de retour. Réactivez l'abonnement pour continuer à utiliser {app} sans publicité.",
@@ -416,6 +427,8 @@ export const translations: Record<string, Translations> = {
         updateMessage: "Eine neue Version ist verfügbar. Bitte aktualisieren Sie, um die App weiter zu nutzen.",
         updateNow: "Jetzt aktualisieren",
         newMessage: "Neue Nachricht",
+        openMessage: "Ansehen",
+        closeMessage: "Schließen",
         retention: {
             lostHeader: "Deine kostenlose Testphase wurde gekündigt",
             lostBody: "Die Werbung ist zurück. Aktiviere dein Abo wieder, um {app} weiter ohne Werbung zu nutzen.",
@@ -495,6 +508,8 @@ export const translations: Record<string, Translations> = {
         updateMessage: "È disponibile una nuova versione. Aggiorna per continuare a utilizzare l'app.",
         updateNow: "Aggiorna ora",
         newMessage: "Nuovo Messaggio",
+        openMessage: "Vedi",
+        closeMessage: "Chiudi",
         retention: {
             lostHeader: "La tua prova gratuita è stata annullata",
             lostBody: "La pubblicità è tornata. Riattiva l'abbonamento per continuare a usare {app} senza pubblicità.",
@@ -574,6 +589,8 @@ export const translations: Record<string, Translations> = {
         updateMessage: "新しいバージョンが利用可能です。アプリを継続してご利用いただくためにアップデートしてください。",
         updateNow: "今すぐアップデート",
         newMessage: "新しいメッセージ",
+        openMessage: "見る",
+        closeMessage: "閉じる",
         retention: {
             lostHeader: "無料トライアルがキャンセルされました",
             lostBody: "広告が再び表示されるようになりました。サブスクリプションを再開すると、{app}を広告なしで引き続きご利用いただけます。",
@@ -653,6 +670,8 @@ export const translations: Record<string, Translations> = {
         updateMessage: "새 버전이 사용 가능합니다. 앱을 계속 사용하려면 업데이트하세요.",
         updateNow: "지금 업데이트",
         newMessage: "새 메시지",
+        openMessage: "보기",
+        closeMessage: "닫기",
         retention: {
             lostHeader: "무료 체험이 취소되었습니다",
             lostBody: "광고가 다시 표시됩니다. 광고 없이 계속 이용하려면 구독을 다시 활성화하세요.",
@@ -733,6 +752,8 @@ export const translations: Record<string, Translations> = {
         updateMessage: "有新版本可用。请更新以继续使用应用程序。",
         updateNow: "立即更新",
         newMessage: "新消息",
+        openMessage: "查看",
+        closeMessage: "关闭",
         retention: {
             lostHeader: "你的免费试用已取消",
             lostBody: "广告已恢复显示。重新开启订阅，即可继续无广告使用 {app}。",
@@ -812,6 +833,8 @@ export const translations: Record<string, Translations> = {
         updateMessage: "Доступна новая версия. Пожалуйста, обновите приложение для продолжения использования.",
         updateNow: "Обновить сейчас",
         newMessage: "Новое сообщение",
+        openMessage: "Открыть",
+        closeMessage: "Закрыть",
         retention: {
             lostHeader: "Ваш бесплатный пробный период отменён",
             lostBody: "Реклама вернулась. Возобновите подписку, чтобы пользоваться приложением {app} без рекламы.",
@@ -891,6 +914,8 @@ export const translations: Record<string, Translations> = {
         updateMessage: "يتوفر إصدار جديد. يرجى التحديث للمتابعة في استخدام التطبيق.",
         updateNow: "تحديث الآن",
         newMessage: "رسالة جديدة",
+        openMessage: "عرض",
+        closeMessage: "إغلاق",
         retention: {
             lostHeader: "تم إلغاء الفترة التجريبية المجانية",
             lostBody: "عادت الإعلانات. أعِد تفعيل الاشتراك لمواصلة استخدام {app} بدون إعلانات.",
@@ -970,6 +995,8 @@ export const translations: Record<string, Translations> = {
         updateMessage: "Er is een nieuwe versie beschikbaar. Update om de app te blijven gebruiken.",
         updateNow: "Nu updaten",
         newMessage: "Nieuw Bericht",
+        openMessage: "Bekijken",
+        closeMessage: "Sluiten",
         retention: {
             lostHeader: "Je gratis proefperiode is opgezegd",
             lostBody: "De advertenties zijn terug. Activeer je abonnement opnieuw om {app} zonder advertenties te blijven gebruiken.",

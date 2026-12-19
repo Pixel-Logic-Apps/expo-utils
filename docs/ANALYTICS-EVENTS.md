@@ -68,7 +68,7 @@ pendura; `ms` da fase 1 = quanto tempo depois do launch o 1º recibo já sairia 
 |--------|-----------|-----------|
 | `push_received` | `fcm_message_id`, `fcm_topic`, `title`, `push_id`, `latency_s`, `app_state=foreground` | `fcm_topic`, `push_id`, `title` |
 | `push_received_bg` | idem, `app_state=background` | idem |
-| `push_opened` | `fcm_message_id`, `fcm_topic`, `title`, `push_id`, `latency_s`, `open_state` (`background`\|`quit`) | `open_state` |
+| `push_opened` | `fcm_message_id`, `fcm_topic`, `title`, `push_id`, `latency_s`, `open_state` (`background`\|`quit`\|`foreground`) | `open_state` |
 | `fcm_topic_subscribe` / `fcm_topic_unsubscribe` | `fcm_topic`; no subscribe do tópico de estado, `status` (mesmo valor do `rc_status`); no de marco, `milestone` (`trial_started` \| `converted`, só na 1ª vez do aparelho) | — |
 
 `push_id` = primeiro presente entre `data.push_id`, `data.notification_id`, `data.campaign_id`.

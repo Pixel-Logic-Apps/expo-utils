@@ -719,7 +719,9 @@ o `react-native-applifecycle`. Padrão `off`: nada muda. Ver README, "Remote Con
 - **Geo por IP vem LIGADA.** Cidade/estado gravados contra o customer contam como "Coarse Location"
   (App Store) / "Approximate location" (Play Data Safety): declarar nas lojas **ou** desligar com
   `{"geoAttributes": false}` no plugin / `geo_lookup_enabled: false` no Remote Config.
-- **Push aberta**: `push_opened` sai do `onNotificationOpenedApp` + `getInitialNotification` do RNFB.
+- **Push aberta**: `push_opened` sai do `onNotificationOpenedApp` + `getInitialNotification` do RNFB, lidos uma vez
+  só pela lib. O app que abre uma tela pelo toque usa `onPushOpened` (1.5.15+) e não chama o `getInitialNotification`
+  dele: o iPhone entrega o toque do app fechado uma vez só.
   App que instalar `expo-notifications` no iOS toma o delegate do `UNUserNotificationCenter` e pode
   calar esse evento — não adicionar sem testar.
 - **Paywall**: passar `placement` no `usePaywall({placement: "onboarding"})` para o funil `paywall_*`
