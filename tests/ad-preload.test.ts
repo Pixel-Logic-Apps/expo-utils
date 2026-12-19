@@ -217,6 +217,55 @@ describe("createAdPreloader (reserva de um anúncio pronto)", () => {
         expect(reserve.take("unit-a")).toBe(second as any);
     });
 
+    test("load (app open da abertura): carrega com a pré-carga desligada e avisa quem pediu; não guarda sozinho; erro começa a pausa", () => {
+        const reserve = make();
+        const seen: string[] = [];
+        const load = () => reserve.load("unit-a", (ad) => seen.push(`carregou:${ad.unitId}`), () => seen.push("falhou"));
+        load();
+        const [ad] = FakeAd.created;
+        expect([ad.loads, seen]).toEqual([1, []]);
+        ad.emit("loaded");
+        expect(seen).toEqual(["carregou:unit-a"]);
+        expect(ad.listenerCount()).toBe(0);
+        expect(reserve.take("unit-a")).toBeNull();
+
+        (globalThis as any).remoteConfigUtils = {interstitial_preload_enabled: true, ad_preload_error_pause_seconds: 30};
+        load();
+        reserve.preload("unit-a"); // com esse pedido em andamento, a pré-carga não faz outro
+        expect(FakeAd.created).toHaveLength(2);
+        FakeAd.created[1].emit("error", new Error("no fill"));
+        expect(seen).toEqual(["carregou:unit-a", "falhou"]);
+        expect(reserve.wants()).toBe(false);
+        jest.setSystemTime(Date.now() + 30_000);
+        expect(reserve.wants()).toBe(true);
+    });
+
+    test("load que lança ao criar o anúncio: avisa que falhou", () => {
+        const reserve = createAdPreloader("appopen", () => {
+            throw new Error("createForAdRequest falhou");
+        });
+        let failed = 0;
+        reserve.load("unit-a", () => {}, () => failed++);
+        expect(failed).toBe(1);
+    });
+
+    test("keep: guarda com a pré-carga desligada; sai uma vez, para o mesmo unitId e dentro da idade", () => {
+        const reserve = make();
+        const keep = () => {
+            const ad = new FakeAd("interstitial", "unit-a");
+            ad.emit("loaded");
+            reserve.keep(ad as any, "unit-a");
+            return ad as any;
+        };
+        const ad = keep();
+        expect(reserve.take("unit-b")).toBeNull();
+        expect(reserve.take("unit-a")).toBe(ad);
+        expect(reserve.take("unit-a")).toBeNull();
+        keep();
+        jest.setSystemTime(Date.now() + 60 * MIN);
+        expect(reserve.take("unit-a")).toBeNull();
+    });
+
     test("criar ou carregar que lança não trava a reserva", () => {
         (globalThis as any).remoteConfigUtils = {interstitial_preload_enabled: true};
         let fail = true;

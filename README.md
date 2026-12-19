@@ -105,6 +105,8 @@ const {status} = await Utils.withPermissionPrompt(() => Location.requestForegrou
 - O que ainda sobra: no iOS 27, alerta ainda na tela quando a espera acaba → o próximo aparece por cima dele (a localização; na Europa, com o UMP depois de outro diálogo, o formulário, e a localização depois dele). Para o ATT, isso é no prazo (3 min). Para a notificação, a espera acaba no que vier primeiro, o prazo ou 2 min depois do pedido dela, mas nunca antes de 60 s (o limite da trava): ATT respondido aos 150 s → notificação aos 150 s → localização (ou formulário) aos 210 s, por cima dela. Na Europa, com o UMP depois de outro diálogo: a consulta que volta com formulário mais de 20 s depois de a cadeia chegar no passo do UMP (rede lenta) deixa a cadeia seguir sem o UMP (`ump: timeout`, o SDK de anúncios inicializa) e o formulário aparece quando ela volta, talvez depois da localização; e o anúncio de abertura que começou a carregar numa volta ao app antes de a consulta voltar aparece por cima do formulário quando termina de carregar (a consulta costuma levar menos de 1 s). Ainda na Europa com o UMP depois de outro diálogo, o formulário que espera muito pela vez dele (iOS 27 com a resposta da notificação que não volta, ATT descartado sem nenhum "ficou ativo") deixa a pessoa usar o app nesse meio-tempo: ela pode ver intersticial antes do formulário, e o formulário pode abrir por cima de um intersticial na tela. Com `ads_wait_consent_enabled`, um `showInterstitial` por vez espera até 10 s e segue sem anúncio; os que chegam nesse meio-tempo seguem na hora, sem anúncio. No Android sem o `react-native-applifecycle`, o próprio diálogo da notificação conta como volta ao app: no Brasil com `appDialogsAfterOpen`, o anúncio de abertura pode aparecer por cima da localização. Com o UMP depois de outro diálogo, não chame o `requestUmpConsent` antes do `handleReady`: o formulário dele sai fora da trava e o ATT e a notificação da cadeia aparecem por cima. E a nova tentativa de um pedido perdido sai depois da localização (e do formulário) quando passa do prazo (ATT descartado sem nenhum "ficou ativo" em 3 min) ou quando é de notificação que voltou perdida sem diálogo (no Android a lib não separa "cancelado pelo sistema" de "negado para sempre", e esperar atrasaria a localização em toda abertura de quem negou).
 - Com `ads_wait_consent_enabled`, o anúncio continua esperando a resposta do UMP e, no iPhone, a do ATT: no Brasil sai logo depois da resposta do ATT; na Europa, depois do formulário.
 
+**App open ao abrir o app.** No mesmo 4º argumento e nas props do `ExpoUtilsLayout`, `appOpenOnLaunch` (padrão `false`) mostra um app open sobre o splash, antes do primeiro diálogo: [App open ao abrir o app](#app-open-ao-abrir-o-app).
+
 ### 🧩 `_layout` mais enxuto (opcional)
 
 Novo `<ExpoUtilsLayout>` encapsula todo o boot (prepare → ATT → overlays) e expõe um callback `onReady` pro seu código pós-boot. O template explícito continua sendo o default, pra quem quer controle total.
@@ -349,6 +351,8 @@ Para uso sem hook, use `new PaywallController({t})` ou os métodos estáticos de
 | `ad_preload_error_pause_seconds` | number | Segundos sem nova pré-carga depois de um erro de carga, medidos pela hora (sem timer). Padrão `0` |
 | `resume_config` | string | Config na volta ao app: `"off"` (padrão: nada muda até fechar o app) ou `"on_leave"` (busca ao sair e, se mudou, aplica com a pessoa fora e as telas remontam) ([detalhes](#remote-config-na-volta-ao-app)) |
 | `ad_load_max_wait_seconds` | number | Espera máxima quando o app open ou o intersticial carrega na hora de mostrar: passou, o app segue sem anúncio e o que chegar depois não aparece. Padrão `0` = sem limite |
+| `appopen_on_launch_enabled` | boolean | App open ao abrir o app do zero, sobre o splash. Com valor, vence o `appOpenOnLaunch` do app (liga ou desliga); sem valor, vale a opção do app, que por padrão é desligada ([detalhes](#app-open-ao-abrir-o-app)) |
+| `appopen_on_launch_max_wait_seconds` | number | Segundos, no máximo, que o app espera o app open da abertura antes de aparecer. Padrão `4`, teto `10`; `0` = não mostra na abertura |
 | `banner_size` | string | Tamanho do `BannerAdComponent`: `"standard"` ou `"large"`. Com valor válido, vence a prop `size`; sem valor, vale a prop, que por padrão é `standard` ([alturas](#banneradcomponent)) |
 | `banner_collapsible_enabled` | boolean | Banner que abre grande por cima da tela e a pessoa minimiza na seta (recolhível). Padrão `true`; `false` = banner comum, do mesmo tamanho |
 | `banner_collapsible_min_interval_seconds` | number | Segundos, no mínimo, entre dois pedidos de banner recolhível, somando todos os banners do app; dentro do intervalo sai o banner comum. Padrão `0` = sem intervalo |
@@ -757,11 +761,63 @@ compra da lib não mostra mais (acima).
 
 **Espera máxima** (`ad_load_max_wait_seconds`, padrão sem limite): vale quando o anúncio carrega na hora de mostrar.
 Passou do limite, o `showInterstitial` resolve `true` e o fluxo segue; o anúncio que chegar depois não aparece (com a
-pré-carga ligada, vira o pronto da próxima vez).
+pré-carga ligada, vira o pronto da próxima vez). O app open da abertura tem a chave dele (abaixo).
 
 **Analytics.** Nenhum evento novo. Com a pré-carga ligada, o `AdLOADED` do intersticial sai na hora da exibição, com o
 placement dela; pré-carga que falha e anúncio que chega depois da espera máxima não geram `AdLOADED` nem `AdERROR`. O
 `ad_revenue` leva sempre o placement da exibição.
+
+### App open ao abrir o app
+
+Desligado por padrão. Liga no 4º argumento do `Utils.prepare`, na prop do `ExpoUtilsLayout` ou pela chave
+`appopen_on_launch_enabled`, que vence o app nos dois sentidos (liga e desliga sem versão nova):
+
+```tsx
+<ExpoUtilsLayout appConfig={appConfig} appStrings={appStrings} appOpenOnLaunch>
+    <Stack />
+</ExpoUtilsLayout>
+
+// Com _layout próprio:
+await Utils.prepare(setAppIsReady, appConfig, appStrings, {appOpenOnLaunch: true});
+```
+
+- **Só sobre o splash.** Regra do AdMob: na abertura, o app open aparece sobre a tela de carregamento, nunca sobre o app que a
+  pessoa já está vendo. O `prepare` só chama o `setAppIsReady(true)` quando o anúncio fecha, falha ou passa da espera máxima
+  (`appopen_on_launch_max_wait_seconds`, padrão 4 s, teto 10 s). Sem anúncio para mostrar, o app abre na hora. O que carregar
+  depois da espera não aparece por cima do app: fica guardado para a próxima volta. Por isso o layout só pode montar as telas
+  com `appIsReady`, como o template e o `ExpoUtilsLayout` já fazem.
+- **Quando não aparece:** na 1ª abertura da vida do app, com UMP ou ATT ainda sem resposta, para premium, com
+  `is_ads_enabled` desligado ou a trava da loja, bloqueado no `ad_blocklist` (`launch_appopen`, `launch`, `appopen` ou `*`),
+  sem `adUnits.appOpen` e com o app aberto em segundo plano. No iPhone precisa da `react-native-google-mobile-ads` 17.3.0 ou
+  mais nova (nas anteriores o aviso de que o anúncio fechou podia não chegar ao JS e o app ficaria preso no splash): com uma
+  mais velha, a lib avisa no log e não mostra.
+- **Nunca junto com outro diálogo.** UMP, ATT, notificação, `onReady`, promoção e avaliação só começam com o app liberado,
+  depois do anúncio. Na volta ao app, outro app open só 10 s depois de ele fechar.
+- **Nunca prende a pessoa.** Se o SDK não avisar que o anúncio abriu (5 s) ou que fechou (Android: 3 s depois de o app voltar à
+  frente; iPhone: 3 min), o app é liberado.
+- **Tempo de abertura no Android.** A espera acontece no splash e conta no Android vitals, que trata abertura a frio de 5 s ou
+  mais como lenta. Antes de aumentar a espera, veja esse número no Play Console.
+- **Teste em build de release:** em DEV os anúncios começam desligados. O `ad_revenue` dele sai com o placement
+  `launch_appopen_1`.
+
+**Para o app não abrir nada junto com o anúncio.** Três leituras:
+
+| Função | O que diz |
+|--------|-----------|
+| `isAppOpenOnScreen()` | `true` de quando a lib decide mostrar um app open (na abertura ou na volta ao app, com ele ainda carregando) até ele fechar ou ela desistir. Síncrona. Na volta, pode ser `true` por um instante e virar `false` sem anúncio |
+| `whenLaunchAppOpenSettled()` | Promessa que resolve quando o app open da abertura fechou ou quando é certo que ele não vem (desligado, sem anúncio, espera máxima, premium, trava da loja, consentimento). Nunca rejeita. Se o `prepare` não terminar em 30 s, resolve assim mesmo, e nesta sessão o app open da abertura não sai mais |
+| `lastFullscreenAdClosedAt()` | Hora em ms (`Date.now()`) em que o último anúncio de tela cheia da lib fechou nesta sessão: app open da abertura ou da volta, intersticial e rewarded. `0` = nenhum ainda. Síncrona |
+
+```typescript
+import {isAppOpenOnScreen, lastFullscreenAdClosedAt, whenLaunchAppOpenSettled} from "expo-utils";
+
+// Pergunta do app na abertura: depois do app open, ou na hora em que é certo que ele não vem.
+await whenLaunchAppOpenSettled();
+if (!isAppOpenOnScreen()) abrirPergunta();
+
+// Intersticial por contagem de ações: nunca logo depois de outro anúncio de tela cheia.
+if (Date.now() - lastFullscreenAdClosedAt() > 60_000) await LoadAdsManager.showInterstitial();
+```
 
 ### Mediation, consentimento (UMP) e receita por impressão
 
@@ -776,6 +832,9 @@ runtime, sozinho, dentro do `Utils.handleReady` → `requestTrackingWhenActive()
    mostra o `AdapterStatus` de cada rede (`ready` / `NOT_READY`): é a checagem rápida de que a
    mediação está mesmo no build.
 3. **Nada disso roda** para usuário premium nem com `is_ads_enabled: false`.
+
+Com o [app open da abertura](#app-open-ao-abrir-o-app) ligado, o `initialize()` sai antes, ainda no `prepare()`, só para quem
+já respondeu o consentimento numa abertura anterior; o passo 2 reaproveita o mesmo.
 
 ```typescript
 import Utils from "expo-utils";

@@ -140,6 +140,7 @@ mock.module("../utils/ad-revenue", () => ({initAdRevenue: stub()}));
 mock.module("../utils/push-analytics", () => ({logPushOpened: stub(), logPushReceived: stub()}));
 mock.module("../utils/rc-status", () => ({getRevenueCatStatus: stub(), syncRcStatus: resolved()}));
 mock.module("../utils/retention-events", () => ({showRetentionPreview: stub()}));
+mock.module("../utils/appopen-ads", () => ({startLaunchAppOpen: () => null})); // sem app open na abertura (o padrão)
 
 (globalThis as any).__DEV__ = false;
 (globalThis as any).disableExpoUtilsWarnings = true;

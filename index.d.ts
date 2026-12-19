@@ -11,6 +11,7 @@ export {getLocalizedMessages, translations, getSystemLanguage} from "./utils/i18
 export {default as RouteTracker} from "./utils/RouteTracker";
 export {generatePlacementId, isPlacementBlocked, setCurrentRoute, getCurrentRoute, setBlocklist} from "./utils/AdPlacementTracker";
 export {logAdRevenue} from "./utils/ad-revenue";
+export {isAppOpenOnScreen, whenLaunchAppOpenSettled} from "./utils/appopen-ads";
 export {lastFullscreenAdClosedAt, withoutAppOpen} from "./utils/fullscreen-guard";
 export {logUtilsEvent, setUtilsUserId, setUtilsUserProperty} from "./utils/analytics";
 export type {AnalyticsParams} from "./utils/analytics";

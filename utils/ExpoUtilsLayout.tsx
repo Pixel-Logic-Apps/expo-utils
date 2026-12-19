@@ -31,6 +31,8 @@ type Props = {
     dialogOrder?: readonly OpenDialog[];
     /** Os pedidos do app pela trava (Utils.withPermissionPrompt) esperam os diálogos da abertura (padrão false). */
     appDialogsAfterOpen?: boolean;
+    /** App open ao abrir o app do zero, sobre o splash (padrão false). Ver PrepareOptions em utils/types.ts. */
+    appOpenOnLaunch?: boolean;
 };
 
 /**
@@ -43,7 +45,8 @@ type Props = {
  *
  * `onReady` (opcional): chamado UMA vez, logo após o prepare() — Remote Config, RevenueCat e
  * globals de ads já prontos — e ANTES do setupAppOpenListener(), então o callback ainda
- * consegue influenciar o 1º app-open ad. Erro no callback não trava o boot (warn isolado).
+ * consegue influenciar o 1º app-open ad da volta ao app. Com `appOpenOnLaunch`, o da abertura já
+ * passou quando ele roda. Erro no callback não trava o boot (warn isolado).
  */
 export function ExpoUtilsLayout({
     appConfig,
@@ -56,6 +59,7 @@ export function ExpoUtilsLayout({
     fcmTrackingAllowed,
     dialogOrder,
     appDialogsAfterOpen,
+    appOpenOnLaunch,
 }: Props) {
     const [appIsReady, setAppIsReady] = useState(false);
     const [showReviewOverlay, setShowReviewOverlay] = useState(false);
@@ -81,6 +85,7 @@ export function ExpoUtilsLayout({
                     pushDialogOnOpen: pushDialogOnOpen ?? fcmTrackingAllowed,
                     dialogOrder,
                     appDialogsAfterOpen,
+                    appOpenOnLaunch,
                 });
                 if (!onReadyRan.current) {
                     onReadyRan.current = true;

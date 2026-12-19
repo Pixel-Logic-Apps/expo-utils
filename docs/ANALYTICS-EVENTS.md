@@ -163,6 +163,9 @@ ou `currencyCode`. A receita pode ser estimada conforme `precision`. O evento da
 inclui a rede; use o `ad_impression` do AdMob (ILRD + vínculo AdMob ↔ Firebase) para essa análise.
 Não somar os dois como receitas adicionais nem presumir um vínculo individual entre eles.
 
+O app open da abertura (`appOpenOnLaunch`) sai com `placementId` fixo, `launch_appopen_1`; o da volta ao app leva a
+tela, como sempre.
+
 <a id="taichi"></a>
 
 ### Taichi: 20 limites × 3 janelas

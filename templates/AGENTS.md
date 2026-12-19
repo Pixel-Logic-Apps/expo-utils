@@ -252,6 +252,10 @@ rede vem junto — inclusive o da Unity no Android, que o adapter não traz e o 
   quando ele fica no topo da tela. Ele abre grande e a pessoa minimiza: só nas pontas da tela, nunca no
   meio do conteúdo. O dono troca sem versão nova por `banner_size`, `banner_collapsible_enabled` e
   `banner_collapsible_min_interval_seconds` (bloco `utils`).
+- App open ao abrir o app: `appOpenOnLaunch` no `Utils.prepare`/`ExpoUtilsLayout` (desligado por padrão)
+  ou a chave `appopen_on_launch_enabled`. Ele sai sobre o splash: as telas só podem montar com
+  `appIsReady`, como no template. Folha ou pergunta do app na abertura espera por ele:
+  `await whenLaunchAppOpenSettled()` e `if (!isAppOpenOnScreen())` (de `expo-utils`).
 - `["expo-utils", { "mediation": false }]` (ou `["applovin", "meta"]`) só quando houver motivo
   real — peso de build, rede não aprovada na conta.
 - Botão **"Privacidade dos anúncios"** nos ajustes chamando `Utils.showPrivacyOptionsForm()`

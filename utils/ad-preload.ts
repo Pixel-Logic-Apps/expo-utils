@@ -115,37 +115,52 @@ export const createAdPreloader = <T extends PreloadableAd>(kind: PreloadAdKind, 
         return !ready && !isInErrorPause(lastLoadErrorAt, now, settings.errorPauseMs);
     };
 
+    // Um pedido de anúncio: avisa quando carregou ou falhou. Enquanto ele corre, `wants()` é false. Nunca lança.
+    const request = (unitId: string, onLoaded: (ad: T) => void, onFailed: () => void): void => {
+        loading = true;
+        const offs: Array<() => void> = [];
+        const settle = () => {
+            offs.forEach((off) => off());
+            loading = false;
+        };
+        try {
+            const ad = create(unitId);
+            offs.push(
+                ad.addAdEventListener(AdEventType.LOADED, () => {
+                    settle();
+                    onLoaded(ad);
+                }),
+                ad.addAdEventListener(AdEventType.ERROR, () => {
+                    settle();
+                    lastLoadErrorAt = Date.now();
+                    discard(ad);
+                    onFailed();
+                }),
+            );
+            ad.load();
+        } catch {
+            settle();
+            lastLoadErrorAt = Date.now();
+            onFailed();
+        }
+    };
+
     return {
         wants,
 
         /** Carrega um anúncio para guardar; não faz nada se `wants()` for false. Nunca lança. */
         preload(unitId: string): void {
-            if (!wants()) return;
-            loading = true;
-            const offs: Array<() => void> = [];
-            const settle = () => {
-                offs.forEach((off) => off());
-                loading = false;
-            };
-            try {
-                const ad = create(unitId);
-                offs.push(
-                    ad.addAdEventListener(AdEventType.LOADED, () => {
-                        settle();
-                        store(ad, unitId);
-                    }),
-                    ad.addAdEventListener(AdEventType.ERROR, () => {
-                        settle();
-                        lastLoadErrorAt = Date.now();
-                        discard(ad);
-                    }),
-                );
-                ad.load();
-            } catch {
-                settle();
-                lastLoadErrorAt = Date.now();
-            }
+            if (wants()) request(unitId, (ad) => store(ad, unitId), () => {});
         },
+
+        /**
+         * Carrega um anúncio para mostrar já, com a pré-carga ligada ou não (o app open da abertura). Enquanto ele carrega, a
+         * pré-carga não pede outro. Nunca lança.
+         */
+        load: request,
+
+        /** Guarda um anúncio já carregado para a próxima vez, com a pré-carga ligada ou não. */
+        keep: store,
 
         /** O pronto, se servir para esta exibição (mesmo unitId e dentro da idade): sai da reserva. Senão null. */
         take(unitId: string): T | null {

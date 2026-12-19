@@ -935,6 +935,12 @@ entrar no JSON da migração): `appopen_preload_enabled` / `interstitial_preload
 quando o anúncio carrega; posição e frequência continuam com o app. Detalhes no README ("App open: volta ao app e
 pré-carga").
 
+App open ao abrir o app e banner grande (1.5.13, opcionais; sem as chaves = comportamento de antes):
+`appopen_on_launch_enabled` (padrão: a opção `appOpenOnLaunch` do app, desligada), `appopen_on_launch_max_wait_seconds`
+(padrão 4, teto 10, 0 = não mostra), `banner_size` (`"standard"` | `"large"`; padrão: a prop `size` do app, `standard`),
+`banner_collapsible_enabled` (padrão `true`) e `banner_collapsible_min_interval_seconds` (padrão 0 = sem intervalo).
+Detalhes no README ("App open ao abrir o app" e "BannerAdComponent").
+
 ### 5.4.0 Layout do popup (`review_style`)
 
 Troca o desenho do `AskForReviewOverlay` **sem release**. Três valores:
@@ -1309,6 +1315,9 @@ abrir. A lib já trata as duas gerações (seção 2.4).
   depois que fecham, a volta ao app não mostra app open, com ou sem o `react-native-applifecycle`. O app que compra direto
   no `react-native-purchases`, ou que mostra anúncio de tela cheia próprio, põe a chamada dentro do `withoutAppOpen`:
   `await withoutAppOpen(() => Purchases.purchasePackage(pkg))`.
+- **App open ao abrir o app (1.5.13, desligado por padrão):** `appOpenOnLaunch` no 4º argumento do `Utils.prepare` ou no
+  `ExpoUtilsLayout`, ou a chave `appopen_on_launch_enabled`. Aparece sobre o splash e segura o `setAppIsReady`: o layout só
+  pode montar as telas com `appIsReady`. No iPhone pede a `react-native-google-mobile-ads` 17.3.0 ou mais nova.
 - **Banner grande (1.5.13):** `<BannerAdComponent size="large" />` (ou `banner_size` no Remote Config) e `placement="top"` para
   o banner do topo. Alturas para reservar a faixa no README.
 - Pré-carga e espera máxima dos anúncios: chaves opcionais do `utils` (§5.4), desligadas por padrão; nada muda no
@@ -1402,6 +1411,8 @@ abrir. A lib já trata as duas gerações (seção 2.4).
 - [ ] Android com `react-native-applifecycle`: Metro mostra `[expo-utils] AppOpen trigger: process-lifecycle`, e fechar
       um diálogo de permissão ou um intersticial não mostra app open (sair para a home e voltar mostra, se já passaram
       10 s do intersticial)
+- [ ] Com `appOpenOnLaunch` (build de release, 2ª abertura em diante): o app open sai sobre o splash, e o app só aparece
+      depois dele; em modo avião, o app abre sem ficar preso
 - [ ] Paywall abre se `screens.paywall` + rckey válidos
 - [ ] Identificação/API se `screens.api_url` válido
 - [ ] Interstitial não trava o fluxo

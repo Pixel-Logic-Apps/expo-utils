@@ -90,6 +90,7 @@ mock.module("../utils/attribution", () => ({runAttributionPhase1: resolved(), ru
 mock.module("../utils/push-analytics", () => ({logPushOpened: stub(), logPushReceived: stub()}));
 mock.module("../utils/rc-status", () => ({getRevenueCatStatus: stub(), syncRcStatus: resolved()}));
 mock.module("../utils/retention-events", () => ({showRetentionPreview: stub()}));
+mock.module("../utils/appopen-ads", () => ({startLaunchAppOpen: () => null})); // sem app open na abertura (o padrão)
 
 (globalThis as any).disableExpoUtilsWarnings = true;
 const {default: Utils} = await import("../utils/Utils");

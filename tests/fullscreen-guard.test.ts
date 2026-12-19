@@ -171,12 +171,13 @@ describe("intersticial e rewarded", () => {
     });
 
     test("o app open da volta estava carregando quando o intersticial abriu: não aparece por cima, e a próxima volta mostra outro", async () => {
-        const {manager} = await boot();
+        const {appOpen, manager} = await boot();
         await leaveAndReturn();
         const {ad} = await present(manager, "interstitial");
         appOpens()[0].emit("loaded");
         await flush();
         expect(appOpens()[0].shows).toBe(0);
+        expect(appOpen.isAppOpenOnScreen()).toBe(false);
         ad.emit("closed");
         await advance(10_000);
         await leaveAndReturn();
@@ -232,12 +233,14 @@ describe("compra", () => {
             for (const finish of [() => shop.answer.resolve({customerInfo: {entitlements: {active: {}}}}), () => shop.answer.reject({userCancelled: true})]) {
                 FakeAd.created.length = 0;
                 shop.opened = [];
-                await boot();
+                const {appOpen} = await boot();
                 const bought = buy();
                 await flush();
                 expect(shop.opened).toEqual([{name: expect.any(String), held: true}]);
                 await setAppState("background"); // a folha da loja, ou o app do banco, cobre o app
-                await setAppState("active");
+                const returned = setAppState("active");
+                expect(appOpen.isAppOpenOnScreen()).toBe(false); // na hora, sem esperar o premium
+                await returned;
                 expect(appOpens()).toHaveLength(0);
                 finish();
                 await bought;

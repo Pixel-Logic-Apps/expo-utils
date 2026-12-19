@@ -64,6 +64,7 @@ import {reportConfigIntegrity} from "./config-integrity";
 import {mergeRemoteConfigBlocks, readRemoteConfigBlocks, type RemoteConfigSource} from "./settings";
 import {setBlocklist} from "./AdPlacementTracker";
 import {PremiumUtils} from "./PremiumUtils";
+import {startLaunchAppOpen} from "./appopen-ads";
 
 // Importações modulares do Firebase
 import {
@@ -210,15 +211,16 @@ let dialogOrder: OpenDialog[] = readDialogOrder();
 // 4º argumento do prepare: o objeto de opções ou, no formato antigo, o boolean da notificação (fcmTrackingAllowed).
 const readPrepareOptions = (
     options?: boolean | PrepareOptions,
-): {ump: boolean; att: boolean; push: boolean; order: OpenDialog[]; appAfterOpen: boolean} =>
+): {ump: boolean; att: boolean; push: boolean; order: OpenDialog[]; appAfterOpen: boolean; launchAppOpen: boolean} =>
     typeof options === "boolean"
-        ? {ump: true, att: true, push: options, order: readDialogOrder(), appAfterOpen: false}
+        ? {ump: true, att: true, push: options, order: readDialogOrder(), appAfterOpen: false, launchAppOpen: false}
         : {
               ump: options?.umpDialogOnOpen !== false,
               att: options?.attDialogOnOpen !== false,
               push: options?.pushDialogOnOpen !== false,
               order: readDialogOrder(options?.dialogOrder),
               appAfterOpen: options?.appDialogsAfterOpen === true,
+              launchAppOpen: options?.appOpenOnLaunch === true,
           };
 let bootDone = false;
 // Prazo pro layout chamar o handleReady depois do prepare() (o normal é no 1º frame).
@@ -744,6 +746,10 @@ let mobileAdsSetupPromise: Promise<void> | null = null;
 // O initialize da sessão terminou (UMP liberou). Sem ele, anúncio religado pelo Remote Config na volta ao app fica para a
 // próxima abertura: religar aqui pediria anúncio sem o consentimento do UMP.
 let mobileAdsReady = false;
+// App open na abertura (appOpenOnLaunch): em andamento, segura o setAppIsReady. null: não há nesta abertura.
+let launchAppOpen: Promise<void> | null = null;
+// O initialize que o app open da abertura já chamou, antes da cadeia: ela espera o mesmo em vez de chamar outro.
+let launchAdsInit: Promise<any> | null = null;
 
 // Compara versões "a.b.c": >0 se current > store, 0 se iguais, <0 se current < store.
 const compareVersions = (current: string, store: string): number => {
@@ -1023,6 +1029,40 @@ const runPrepare = async (appConfig?: any, appStrings?: AppStrings): Promise<voi
     }
 };
 
+// Opções da consulta do UMP. As de teste (QA fora da Europa) vêm do app.json.
+const readUmpOptions = (appConfig?: any): any => {
+    const debugGeography = getExpoUtilsOption(appConfig, "umpDebugGeography");
+    const testDeviceIdentifiers = getExpoUtilsOption(appConfig, "umpTestDeviceIds");
+    const consentOptions: any = {};
+    if (typeof debugGeography === "string" && debugGeography in AdsConsentDebugGeography) {
+        consentOptions.debugGeography = (AdsConsentDebugGeography as any)[debugGeography];
+    }
+    if (Array.isArray(testDeviceIdentifiers)) consentOptions.testDeviceIdentifiers = testDeviceIdentifiers;
+    return consentOptions;
+};
+
+/**
+ * App open na abertura: ele sai antes da cadeia do UMP e do ATT, então só vale o que a pessoa já respondeu numa abertura
+ * anterior. false = há diálogo pendente (ou é a 1ª abertura da vida do app) e o anúncio não sai.
+ *
+ * - 1ª abertura: a cadeia ainda não gravou o `@expo_utils_consent`.
+ * - iPhone: ATT sem resposta.
+ * - UMP: o Google permite usar a resposta da sessão anterior assim que a consulta desta é chamada (o canRequestAds só fica
+ *   `true` depois da chamada), sem esperar a rede. Sem resposta guardada porque a consulta da última abertura falhou (app sem
+ *   mensagem do UMP publicada no AdMob, sem rede), vale a consulta desta; falhou de novo, libera, como nos outros formatos.
+ */
+const isLaunchConsentKnown = async (appConfig?: any): Promise<boolean> => {
+    const stored = await AsyncStorage.getItem("@expo_utils_consent");
+    if (!stored) return false;
+    if (Platform.OS === "ios" && (await getTrackingPermissionsAsync()).status === "undetermined") return false;
+    const asked: Promise<any> = AdsConsent.requestInfoUpdate(readUmpOptions(appConfig)).catch(() => null);
+    const info = await AdsConsent.getConsentInfo();
+    if (info.canRequestAds) return true;
+    const lastOutcome = stored.split("|")[0];
+    if (info.status !== "UNKNOWN" || (lastOutcome !== "error" && lastOutcome !== "timeout")) return false;
+    return (await asked)?.canRequestAds !== false;
+};
+
 /**
  * Com o UMP depois de outro diálogo na ordem da abertura (dialogOrder): `chain`, a cadeia chegou no passo do UMP; `form`, a
  * vez do formulário (a cadeia no passo do UMP e o fim de verdade do ATT e da notificação que ela pediu antes dele, até o
@@ -1053,13 +1093,7 @@ const runMobileAdsSetup = (appConfig?: any, turn?: UmpTurn): Promise<void> => {
                 return;
             }
 
-            const debugGeography = getExpoUtilsOption(appConfig, "umpDebugGeography");
-            const testDeviceIdentifiers = getExpoUtilsOption(appConfig, "umpTestDeviceIds");
-            const consentOptions: any = {};
-            if (typeof debugGeography === "string" && debugGeography in AdsConsentDebugGeography) {
-                consentOptions.debugGeography = (AdsConsentDebugGeography as any)[debugGeography];
-            }
-            if (Array.isArray(testDeviceIdentifiers)) consentOptions.testDeviceIdentifiers = testDeviceIdentifiers;
+            const consentOptions = readUmpOptions(appConfig);
 
             // Timeout só do passo de consentimento: se o requestInfoUpdate travar (rede ruim),
             // o boot segue para ATT/push em vez de ficar preso — contrato do resto do arquivo.
@@ -1134,7 +1168,7 @@ const runMobileAdsSetup = (appConfig?: any, turn?: UmpTurn): Promise<void> => {
                 return;
             }
 
-            const statuses = await mobileAds().initialize();
+            const statuses = await (launchAdsInit ?? mobileAds().initialize());
             mobileAdsReady = true;
             expoUtilsLog(
                 "[expo-utils] mobileAds().initialize():",
@@ -1654,6 +1688,10 @@ const Utils = {
      * Tudo isso é feito DEPOIS do primeiro frame por Utils.requestTrackingWhenActive(), chamado
      * no RootLayout — garantindo que o prompt ATT apareça de forma confiável e que nenhum dado
      * de tracking seja coletado antes do consentimento.
+     *
+     * Com `appOpenOnLaunch` (opção) ou `appopen_on_launch_enabled` (Remote Config), entre o fim do boot e o appIsReady passa
+     * o app open da abertura, sobre o splash: o app aparece quando ele fecha, falha ou passa da espera máxima
+     * (utils/appopen-ads.tsx). Desligado, nada muda aqui.
      */
     prepare: async (setAppIsReady: (ready: boolean) => void, appConfig?: any, appStrings?: AppStrings, options?: boolean | PrepareOptions) => {
         const dialogs = readPrepareOptions(options);
@@ -1675,7 +1713,7 @@ const Utils = {
             // renderizar <View onLayout={Utils.handleReady} /> (ExpoUtilsLayout / template).
             // Layout legado que chama só o prepare() perde tudo isso em silêncio — o warn vira
             // `expo_utils_warn` no Analytics e denuncia o app em produção.
-            preparePromise.then(() => {
+            const armWatchdog = () => {
                 setTimeout(() => {
                     if (bootDone) return;
                     expoUtilsWarn("handleReady nunca foi chamado: ATT, push, FB, TikTok e atribuição não rodam. Use o ExpoUtilsLayout ou <View onLayout={Utils.handleReady} />.");
@@ -1684,10 +1722,22 @@ const Utils = {
                     // Nem diálogo da abertura: os pedidos do app não ficam esperando (appDialogsAfterOpen).
                     endOpenDialogs();
                 }, HANDLE_READY_WATCHDOG_MS);
+            };
+            preparePromise.then(() => {
+                // App open na abertura: com premium, Remote Config e trava da loja já resolvidos. Desligado, é null na hora.
+                launchAppOpen = startLaunchAppOpen({
+                    enabled: dialogs.launchAppOpen,
+                    consentKnown: () => isLaunchConsentKnown(appConfig),
+                    initialize: () => (launchAdsInit = mobileAds().initialize()),
+                });
+                // Com ele na tela o layout ainda não montou: o prazo do handleReady conta do fim dele.
+                if (launchAppOpen) void launchAppOpen.then(armWatchdog);
+                else armWatchdog();
             });
         }
         try {
             await preparePromise;
+            if (launchAppOpen) await launchAppOpen;
         } finally {
             setAppIsReady(true);
         }

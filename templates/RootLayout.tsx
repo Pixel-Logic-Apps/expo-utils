@@ -87,5 +87,7 @@ e Utils.requestPushPermission(). fcmTrackingAllowed é o nome antigo do push.
 dialogOrder (default ["ump", "att", "push"]) muda a ordem desses diálogos, e
 appDialogsAfterOpen (default false) faz os pedidos do app pela trava
 (Utils.withPermissionPrompt, ex.: localização) esperarem os diálogos da abertura.
+appOpenOnLaunch (default false) mostra um app open sobre o splash, antes de o app
+aparecer; no layout explícito, {appOpenOnLaunch: true} no 4º argumento do prepare.
 ───────────────────────────────────────────────────────────────────────────
 */

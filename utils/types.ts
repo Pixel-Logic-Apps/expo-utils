@@ -78,6 +78,14 @@ export type PrepareOptions = {
      * `requestUmpConsent`). Padrão `false`: quem pede primeiro vai primeiro, como sempre.
      */
     appDialogsAfterOpen?: boolean;
+    /**
+     * App open ao abrir o app do zero, sobre a tela de carregamento: o `prepare` só libera o app (`setAppIsReady`) quando o
+     * anúncio fecha, falha ou passa da espera máxima (`appopen_on_launch_max_wait_seconds`, padrão 4 s). O que carregar
+     * depois disso fica para a próxima volta ao app. Não mostra na 1ª abertura da vida do app, com UMP ou ATT sem resposta,
+     * nem para premium, com anúncio desligado ou com a trava da loja. No Remote Config, `appopen_on_launch_enabled` liga e
+     * desliga por cima desta opção. Padrão `false`: app open só na volta ao app, como sempre.
+     */
+    appOpenOnLaunch?: boolean;
 };
 
 /** Um diálogo da lib na abertura: consentimento do UMP, alerta do ATT (iOS) ou permissão de notificação. */
@@ -387,6 +395,22 @@ export interface RemoteConfigUtilsType {
      * @default 0 (sem limite)
      */
     ad_load_max_wait_seconds?: number;
+    /**
+     * App open ao abrir o app do zero, sobre a tela de carregamento, antes de o app aparecer. Com valor, vence a opção
+     * appOpenOnLaunch do app (liga ou desliga). Não mostra na 1ª abertura da vida do app nem com UMP ou ATT sem resposta.
+     * @section Anúncios
+     * @label App open ao abrir o app
+     * @default o que o app pediu (desligado)
+     */
+    appopen_on_launch_enabled?: boolean;
+    /**
+     * Segundos, no máximo, que o app espera o app open da abertura antes de aparecer. Passou disso, o app abre e o anúncio
+     * fica para a próxima volta. Sem anúncio para mostrar, abre na hora. Teto de 10; 0 = não mostra na abertura.
+     * @section Anúncios
+     * @label Espera do app open da abertura (s)
+     * @default 4
+     */
+    appopen_on_launch_max_wait_seconds?: number;
     /**
      * Tamanho do banner. large: a faixa grande do AdMob, até 20% da altura da tela, entre 50 e 150 pontos. Com valor, vence
      * a prop size do app.

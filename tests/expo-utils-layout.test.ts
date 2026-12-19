@@ -1,11 +1,15 @@
 // ExpoUtilsLayout repassa ao Utils.prepare as opções dos diálogos da abertura (umpDialogOnOpen, attDialogOnOpen,
-// pushDialogOnOpen ou o nome antigo fcmTrackingAllowed, dialogOrder e appDialogsAfterOpen). Os hooks do React rodam na hora
-// (o efeito do boot sai no 1º render) e, com o app ainda não pronto, o componente devolve null: nada é desenhado.
+// pushDialogOnOpen ou o nome antigo fcmTrackingAllowed, dialogOrder e appDialogsAfterOpen) e o app open da abertura
+// (appOpenOnLaunch), e só segue o boot (onReady, volta ao app, promoção) quando o prepare termina. Os hooks do React rodam na
+// hora (o efeito do boot sai no 1º render) e, com o app ainda não pronto, o componente devolve null: nada é desenhado.
 import {expect, mock, test} from "bun:test";
 
 const stub = () => () => {};
 const resolved = (value?: any) => () => Promise.resolve(value);
 const prepared: any[] = [];
+// O prepare da vez (com o app open da abertura, ele só termina quando o anúncio sai) e o que o boot chamou depois dele.
+let preparing: Promise<void> = Promise.resolve();
+let after: string[] = [];
 
 mock.module("react", () => ({
     default: {Fragment: "Fragment"},
@@ -25,18 +29,18 @@ mock.module("../utils/Utils", () => ({
         startBootRequests: stub(),
         prepare: (_setAppIsReady: any, _appConfig: any, _appStrings: any, options: any) => {
             prepared.push(options);
-            return Promise.resolve();
+            return preparing;
         },
         handleReady: stub(),
     },
     initHotUpdater: resolved(),
     expoUtilsWarn: stub(),
 }));
-mock.module("../utils/appopen-ads", () => ({setupAppOpenListener: stub()}));
+mock.module("../utils/appopen-ads", () => ({setupAppOpenListener: () => after.push("volta ao app")}));
 mock.module("../utils/ask-for-review", () => ({default: () => null, AskForReviewEvents: {onShowPopup: () => stub()}}));
 mock.module("../utils/modal-promotional-content", () => ({
     default: () => null,
-    usePromotional: () => ({visible: false, show: stub(), hide: stub()}),
+    usePromotional: () => ({visible: false, show: () => after.push("promoção"), hide: stub()}),
 }));
 mock.module("../utils/retention-modal", () => ({RetentionModalSlot: () => null}));
 mock.module("../utils/use-config-version", () => ({useConfigVersion: () => 0}));
@@ -69,5 +73,17 @@ test("sem as props novas: nada muda (o prepare usa os padrões)", async () => {
         pushDialogOnOpen: false, // o nome antigo continua valendo
         dialogOrder: undefined,
         appDialogsAfterOpen: undefined,
+        appOpenOnLaunch: undefined,
     });
+});
+
+test("appOpenOnLaunch: repassado, e o onReady, a volta ao app e a promoção só vêm depois do anúncio da abertura", async () => {
+    let adClosed: () => void = () => {};
+    preparing = new Promise((resolve) => (adClosed = resolve));
+    after = [];
+    expect((await boot({appOpenOnLaunch: true, onReady: () => after.push("onReady")})).appOpenOnLaunch).toBe(true);
+    expect(after).toEqual([]);
+    adClosed();
+    await flush();
+    expect(after).toEqual(["onReady", "volta ao app", "promoção"]);
 });

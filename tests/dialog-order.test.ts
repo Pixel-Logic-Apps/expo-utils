@@ -259,6 +259,7 @@ mock.module("react-native-google-mobile-ads", () => ({
         reset: () => log("ump:reset"),
     },
     AdsConsentDebugGeography: {},
+    SDK_VERSION: "17.5.0",
     AdEventType: {LOADED: "loaded", ERROR: "error", OPENED: "opened", PAID: "paid", CLICKED: "clicked", CLOSED: "closed"},
     RewardedAdEventType: {LOADED: "rewarded_loaded", EARNED_REWARD: "rewarded_earned_reward"},
     AppOpenAd: {createForAdRequest: () => new FakeAd("appopen")},
