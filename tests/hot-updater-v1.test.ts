@@ -116,6 +116,32 @@ test("OTA forçado com beforeReload: reinicia só depois de ele terminar (a busc
     expect(calls.at(-1)).toEqual([expect.anything(), "reload"]);
 });
 
+test("sem shouldForceUpdate, o download não segura a abertura: responde com ele em andamento, e a falha vira aviso", async () => {
+    let fail: (e: Error) => void = () => {};
+    const download = new Promise<boolean>((_resolve, reject) => (fail = reject));
+    checkResult = update(() => created[0], {shouldForceUpdate: false, updateBundle: () => (calls.push(["updateBundle"]), download)});
+    await hu.initHotUpdater(V1_URL, {apiKey: KEY}); // com a espera de antes, o teste ficaria preso aqui
+    expect(calls.map((c) => c.at(-1))).toEqual([{updateStrategy: "appVersion"}, "updateBundle"]);
+    expect(warns).toEqual([]);
+    fail(new Error("caiu a rede"));
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    expect(warns).toEqual([["initHotUpdater:", new Error("caiu a rede")]]);
+});
+
+test("com shouldForceUpdate, a abertura espera o download antes de reiniciar", async () => {
+    let finish: (ok: boolean) => void = () => {};
+    const download = new Promise<boolean>((resolve) => (finish = resolve));
+    checkResult = update(() => created[0], {shouldForceUpdate: true, updateBundle: () => download});
+    let opened = false;
+    const run = hu.initHotUpdater(V1_URL, {apiKey: KEY}).then(() => (opened = true));
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    expect(opened).toBe(false);
+    expect(calls.map((c) => c.at(-1))).not.toContain("reload");
+    finish(true);
+    await run;
+    expect(calls.at(-1)).toEqual([expect.anything(), "reload"]);
+});
+
 test("2ª chamada (maybeApplyUpdate) reaproveita a instância: não cria outra", async () => {
     await hu.initHotUpdater(V1_URL, {apiKey: KEY});
     expect(calls).toEqual([["lib", "checkForUpdate", {updateStrategy: "appVersion"}]]);

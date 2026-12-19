@@ -81,15 +81,22 @@ async function checkAndApply(updater: any, beforeReload?: () => Promise<unknown>
     expoUtilsLog("[expo-utils] OTA:", update.status ?? "UPDATE", update.id ?? "", update.transitionKind ?? "");
     // USE_BUILTIN (v1): o updateBundle() apaga na hora os pacotes baixados e o app volta ao embutido no
     // próximo início; no boot isso é aceitável.
-    const applied = await update.updateBundle();
-    if (update.shouldForceUpdate && applied !== false) {
+    const download = Promise.resolve(update.updateBundle());
+    // Sem shouldForceUpdate o pacote só vale na próxima abertura, então baixa com o app já aberto. O layout espera esta
+    // função antes da 1ª tela, e o download não tem limite de tempo: com internet ruim a pessoa ficava no splash até o fim.
+    if (!update.shouldForceUpdate) {
+        download.catch((e) => expoUtilsWarn("initHotUpdater:", e));
+        return;
+    }
+    if ((await download) !== false) {
         await beforeReload?.().catch(() => {});
         await updater.reload();
     }
 }
 
 /**
- * Confere e baixa o OTA do Hot Updater (estratégia `appVersion`); com `shouldForceUpdate`, reinicia.
+ * Confere e baixa o OTA do Hot Updater (estratégia `appVersion`). Com `shouldForceUpdate`, espera o download e reinicia;
+ * sem ele, responde assim que a checagem termina, o download segue com o app aberto e vale na próxima abertura.
  *
  * `target`: a URL do servidor (v0: `…/api/check-update`; v1: a raiz do Worker v1, com `{apiKey}`) ou, no
  * v1, a instância que o app já criou com `HotUpdater.init` (a lib usa essa e não cria outra). Nunca lança:

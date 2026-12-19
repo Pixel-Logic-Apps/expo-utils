@@ -1685,7 +1685,7 @@ Configuração no bloco `utils` do Firebase Remote Config:
 
 ### HotUpdater (Updates OTA)
 
-O `initHotUpdater` (chamado pelo `ExpoUtilsLayout` e pelo template do `_layout`) confere o OTA com `updateStrategy: "appVersion"`, baixa e, com `shouldForceUpdate`, reinicia. Funciona com as **duas gerações** do `@hot-updater/react-native` e descobre sozinho qual está instalada (`hotUpdaterGeneration()`: `checkForUpdate` estático = v0):
+O `initHotUpdater` (chamado pelo `ExpoUtilsLayout` e pelo template do `_layout`) confere o OTA com `updateStrategy: "appVersion"` e baixa. Com `shouldForceUpdate`, a abertura espera o download e reinicia ainda no splash. Sem ele, a abertura só espera a checagem: o download segue com o app aberto e vale na próxima abertura (até a 1.5.13 ela esperava o download inteiro, que não tem limite de tempo). Funciona com as **duas gerações** do `@hot-updater/react-native` e descobre sozinho qual está instalada (`hotUpdaterGeneration()`: `checkForUpdate` estático = v0):
 
 | | v0 (0.35/0.36, padrão do `--hot-updater`) | v1 (1.1.3+, `--hot-updater-v1`) |
 |---|---|---|

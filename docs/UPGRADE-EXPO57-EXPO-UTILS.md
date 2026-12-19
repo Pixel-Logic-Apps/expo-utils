@@ -1317,7 +1317,10 @@ abrir. A lib já trata as duas gerações (seção 2.4).
   `await withoutAppOpen(() => Purchases.purchasePackage(pkg))`.
 - **App open ao abrir o app (1.5.13, desligado por padrão):** `appOpenOnLaunch` no 4º argumento do `Utils.prepare` ou no
   `ExpoUtilsLayout`, ou a chave `appopen_on_launch_enabled`. Aparece sobre o splash e segura o `setAppIsReady`: o layout só
-  pode montar as telas com `appIsReady`. No iPhone pede a `react-native-google-mobile-ads` 17.3.0 ou mais nova.
+  pode montar as telas com `appIsReady`. No iPhone pede a `react-native-google-mobile-ads` 17.3.0 ou mais nova. Na 1.5.14,
+  uma rede de mediação lenta não deixa mais a abertura sem anúncio: o pedido sai na metade da espera máxima.
+- **OTA não obrigatório não segura mais a abertura (1.5.14):** a abertura espera só a checagem; o download segue com o app
+  aberto e vale na próxima vez. O obrigatório (`shouldForceUpdate`) continua como era: espera o download e reinicia no splash.
 - **Banner grande (1.5.13):** `<BannerAdComponent size="large" />` (ou `banner_size` no Remote Config) e `placement="top"` para
   o banner do topo. Alturas para reservar a faixa no README.
 - Pré-carga e espera máxima dos anúncios: chaves opcionais do `utils` (§5.4), desligadas por padrão; nada muda no

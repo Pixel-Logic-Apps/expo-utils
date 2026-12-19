@@ -91,6 +91,12 @@ test("sem shouldForceUpdate só baixa; download que falhou não reinicia", async
     expect(calls.map((c) => c[0])).toEqual(["checkForUpdate"]);
 });
 
+test("sem shouldForceUpdate, o download não segura a abertura", async () => {
+    checkResult = update({updateBundle: () => (calls.push(["updateBundle"]), new Promise(() => {}))});
+    await hu.initHotUpdater(V0_URL); // com a espera de antes, o teste ficaria preso aqui
+    expect(calls.map((c) => c[0])).toEqual(["checkForUpdate", "updateBundle"]);
+});
+
 test("instância no v0 vira aviso e não chama nada", async () => {
     await hu.initHotUpdater({checkForUpdate: () => null});
     expect(calls).toEqual([]);
