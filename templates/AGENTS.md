@@ -240,6 +240,11 @@ rede vem junto — inclusive o da Unity no Android, que o adapter não traz e o 
   UMP **antes** do ATT e inicializa o SDK quando o consentimento permite.
 - Disparar evento próprio de receita por impressão — banner/interstitial/rewarded/app-open já
   mandam `ad_revenue` (e o `ad_impression` com a rede vem do próprio AdMob, via console).
+- Comprar direto no `react-native-purchases` sem o `withoutAppOpen`: a volta da folha de compra pode
+  mostrar um app open. Use `await withoutAppOpen(() => Purchases.purchasePackage(pkg))` (de `expo-utils`).
+  O `PaywallUtils`/`usePaywall` e o `LoadAdsManager` já fazem isso.
+- Mostrar intersticial logo depois de outro anúncio de tela cheia. `lastFullscreenAdClosedAt()` (de
+  `expo-utils`) diz a hora em que o último fechou, inclusive o app open.
 
 **Permitido/esperado no app:**
 

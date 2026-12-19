@@ -83,6 +83,7 @@ export const ads = {
     adsDenied: new Promise<void>(() => {}) as Promise<void>, // whenAdsConsentDenied()
     attTimeouts: [] as Array<number | undefined>,
     appStateListeners: [] as Array<(state: string) => void>,
+    appStateCurrent: "active", // AppState.currentState
     lifecycleListeners: [] as Array<{event: string; fn: (event: any) => void}>,
     emitterModules: [] as any[],
     revenue: [] as Array<{format: string; placementId: string}>,
@@ -106,6 +107,7 @@ export function resetAds() {
     ads.adsDenied = new Promise<void>(() => {});
     ads.attTimeouts.length = 0;
     ads.appStateListeners.length = 0;
+    ads.appStateCurrent = "active";
     ads.lifecycleListeners.length = 0;
     ads.emitterModules.length = 0;
     ads.revenue.length = 0;
@@ -129,9 +131,17 @@ export function installAdsMocks() {
             },
         },
         AppState: {
+            get currentState() {
+                return ads.appStateCurrent;
+            },
             addEventListener: (_type: string, listener: (state: string) => void) => {
                 ads.appStateListeners.push(listener);
-                return {remove() {}};
+                return {
+                    remove() {
+                        const index = ads.appStateListeners.indexOf(listener);
+                        if (index >= 0) ads.appStateListeners.splice(index, 1);
+                    },
+                };
             },
         },
         NativeModules: {
@@ -149,8 +159,10 @@ export function installAdsMocks() {
             }
         },
         StatusBar: {setHidden: (hidden: boolean) => ads.statusBar.push(hidden)},
+        Linking: {openURL: () => Promise.resolve()}, // retention-store
     }));
     mock.module("react-native-google-mobile-ads", () => ({
+        SDK_VERSION: "17.5.0",
         AdEventType,
         RewardedAdEventType: {LOADED: "rewarded_loaded", EARNED_REWARD: "rewarded_earned_reward"},
         AppOpenAd: {createForAdRequest: (unitId: string) => new FakeAd("app_open", unitId)},
@@ -172,6 +184,7 @@ export function installAdsMocks() {
         expoUtilsWarn: (...args: any[]) => {
             ads.warns.push(args);
         },
+        usableRcKey: (key?: string) => key, // PaywallUtils
         isAttPending: () => ads.attPending,
         waitAttFlowDone: (timeoutMs?: number) => {
             ads.attTimeouts.push(timeoutMs);

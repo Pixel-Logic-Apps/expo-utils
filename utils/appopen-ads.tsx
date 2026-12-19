@@ -5,6 +5,7 @@ import {PremiumUtils} from "./PremiumUtils";
 import {logAdRevenue} from "./ad-revenue";
 import {addAppLifecycleListener} from "./app-lifecycle";
 import {createAdPreloader, isPastMaxWait, readAdPreloadSettings} from "./ad-preload";
+import {isAppOpenHeld, noteFullscreenAdClosed} from "./fullscreen-guard";
 
 let canShowAppOpenAgain = true;
 let listenerRegistered = false;
@@ -30,6 +31,7 @@ const preloadAppOpen = async (adUnitId?: string) => {
 // Mostra um app open já carregado. Placement e PAID são os da volta que mostra, nunca os da pré-carga.
 const presentAppOpen = (appOpenAd: AppOpenAd, placementId: string, adUnitId?: string) => {
     appOpenAd.addAdEventListener(AdEventType.CLOSED, () => {
+        noteFullscreenAdClosed();
         setTimeout(() => {
             canShowAppOpenAgain = true;
         }, 10 * 1000);
@@ -74,6 +76,12 @@ export const setupAppOpenListener = (adUnitId?: string) => {
                     expoUtilsLog("[expo-utils] AppOpen: ATT pendente nesta volta — sem anúncio.");
                     return;
                 }
+                // Intersticial, rewarded ou compra na tela, ou fechado há menos de 10 s (utils/fullscreen-guard.ts): dois
+                // anúncios seguidos, ou um por cima do outro.
+                if (isAppOpenHeld()) {
+                    expoUtilsLog("[expo-utils] AppOpen: outra tela cheia aberta ou recém-fechada — sem anúncio.");
+                    return;
+                }
                 // Fecha a janela ANTES de qualquer await — transições rápidas não disparam 2 loads.
                 canShowAppOpenAgain = false;
 
@@ -87,6 +95,11 @@ export const setupAppOpenListener = (adUnitId?: string) => {
                 const placementId = generatePlacementId("appopen");
                 if (isPlacementBlocked(placementId)) {
                     expoUtilsLog(`[expo-utils] AppOpen blocked: ${placementId}`);
+                    canShowAppOpenAgain = true;
+                    return;
+                }
+                // Outra tela cheia abriu enquanto o premium respondia.
+                if (isAppOpenHeld()) {
                     canShowAppOpenAgain = true;
                     return;
                 }
@@ -106,8 +119,9 @@ export const setupAppOpenListener = (adUnitId?: string) => {
                 const offs = [
                     appOpenAd.addAdEventListener(AdEventType.LOADED, () => {
                         offs.forEach((off) => off());
-                        if (isPastMaxWait(startedAt, Date.now(), maxWaitMs)) {
-                            expoUtilsLog("[expo-utils] AppOpen carregou depois da espera máxima — não aparece.");
+                        const late = isPastMaxWait(startedAt, Date.now(), maxWaitMs);
+                        if (late || isAppOpenHeld()) {
+                            expoUtilsLog(`[expo-utils] AppOpen carregou ${late ? "depois da espera máxima" : "com outra tela cheia aberta"} — não aparece.`);
                             preloader.adopt(appOpenAd, unitId);
                             canShowAppOpenAgain = true;
                             return;

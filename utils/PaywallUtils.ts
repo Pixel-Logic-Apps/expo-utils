@@ -5,6 +5,7 @@ import {expoUtilsWarn, usableRcKey} from "./Utils";
 import {PremiumUtils} from "./PremiumUtils";
 import {getCurrentRoute} from "./AdPlacementTracker";
 import {logUtilsEvent, type AnalyticsParams} from "./analytics";
+import {withoutAppOpen} from "./fullscreen-guard";
 
 type PurchasesModule = any;
 
@@ -491,9 +492,10 @@ export class PaywallUtils {
             }
             const Purchases = getPurchases();
             logUtilsEvent("paywall_purchase_start", {...getPaywallParams(options), ...getPaywallItemParams(item)});
-            const rawResult = item.package
-                ? await Purchases.purchasePackage(item.package)
-                : await Purchases.purchaseStoreProduct(item.product);
+            // Nenhum app open com a compra na tela nem logo depois dela (utils/fullscreen-guard.ts).
+            const rawResult = await withoutAppOpen<any>(() =>
+                item.package ? Purchases.purchasePackage(item.package) : Purchases.purchaseStoreProduct(item.product),
+            );
             const customerInfo = rawResult?.customerInfo || rawResult;
             const premiumGranted =
                 PaywallUtils.hasPremiumAccess(customerInfo, options.entitlementIds) ||

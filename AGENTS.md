@@ -490,6 +490,7 @@ Handles Google Mobile Ads with automatic premium user detection:
 - Respects `global.isAdsEnabled` and `global.remoteConfigUtils.is_ads_enabled`
 - Provides `showInterstitial()` and `showRewarded()` methods — **contrato: nunca penduram nem lançam** (resolve `true` = fluxo segue [fechou ad/premium/ads off/bloqueado/sem unitId], `false` = erro de ad). O executor antigo (`new Promise(async ...)`) engolia exceções (ex.: `createForAdRequest(undefined)`) e o `await` do app travava pra sempre.
 - `BannerAdComponent` supports customizable styling via `useFooterStyle` prop; banners retornam `null` sem `unitId` (o `<BannerAd>` lança no render se receber undefined)
+- **Nenhum app open junto de outra tela cheia (REGRA, 1.5.13):** todo anúncio de tela cheia e toda compra que a lib abre passa pelo `utils/fullscreen-guard.ts` (`holdAppOpen()` ou `withoutAppOpen(fn)`): enquanto está na tela e nos 10 s depois de fechar, a volta ao app não mostra app open. Sem isso, no Android sem o `react-native-applifecycle` (e nos dois sistemas quando a pessoa toca no anúncio e volta) saía um app open logo depois do intersticial ou por cima dele. Exibição que falhou solta com `release(false)`, que não conta como fechamento. Anúncio também chama `noteFullscreenAdClosed()` ao fechar: é o que o app lê no `lastFullscreenAdClosedAt()`.
 
 #### 4. Internationalization (`utils/i18n.ts`)
 

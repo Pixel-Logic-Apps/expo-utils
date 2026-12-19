@@ -1305,6 +1305,10 @@ abrir. A lib já trata as duas gerações (seção 2.4).
   `NativeModules.ReactNativeAppLifecycle` e passa a decidir a volta pelo `ProcessLifecycleOwner`: fechar diálogo de
   permissão, intersticial, folha de compra ou de compartilhamento deixa de mostrar app open. Não importe o pacote no
   app para isso. Sem ele, e no iOS, fica o `AppState`, como antes.
+- **App open nunca junto de outra tela cheia (1.5.13):** com intersticial, rewarded ou compra da lib na tela, e nos 10 s
+  depois que fecham, a volta ao app não mostra app open, com ou sem o `react-native-applifecycle`. O app que compra direto
+  no `react-native-purchases`, ou que mostra anúncio de tela cheia próprio, põe a chamada dentro do `withoutAppOpen`:
+  `await withoutAppOpen(() => Purchases.purchasePackage(pkg))`.
 - Pré-carga e espera máxima dos anúncios: chaves opcionais do `utils` (§5.4), desligadas por padrão; nada muda no
   código do app.
 - Review local do app pode coexistir com overlay da lib — controle via `review_type` no RC para não double-prompt
@@ -1394,7 +1398,8 @@ abrir. A lib já trata as duas gerações (seção 2.4).
 - [ ] Tabs renderizam
 - [ ] Banner não crasha se sem unitId
 - [ ] Android com `react-native-applifecycle`: Metro mostra `[expo-utils] AppOpen trigger: process-lifecycle`, e fechar
-      um diálogo de permissão ou um intersticial não mostra app open (sair para a home e voltar mostra)
+      um diálogo de permissão ou um intersticial não mostra app open (sair para a home e voltar mostra, se já passaram
+      10 s do intersticial)
 - [ ] Paywall abre se `screens.paywall` + rckey válidos
 - [ ] Identificação/API se `screens.api_url` válido
 - [ ] Interstitial não trava o fluxo

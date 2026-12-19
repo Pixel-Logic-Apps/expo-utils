@@ -25,6 +25,7 @@ import Purchases, {
     type SubscriptionOption,
 } from "react-native-purchases";
 import {PremiumUtils, isPremiumEntitlement} from "./PremiumUtils";
+import {withoutAppOpen} from "./fullscreen-guard";
 import {getLifecycleEntitlement} from "./rc-status";
 import {resolveRetentionOfferInput, retentionDiscountPercent, type RetentionOffer, type RetentionOfferInput, type RetentionPeriod, type RetentionPrice, type RetentionStoreRef} from "./retention-offers";
 import type {RetentionOfferConfig, RetentionOfferType, RetentionPeriodUnit, RetentionSegment} from "./types";
@@ -622,23 +623,24 @@ const hasPremium = (customerInfo: CustomerInfo | null | undefined): boolean =>
 export async function purchaseRetentionOffer(offer: RetentionOffer): Promise<RetentionPurchaseResult> {
     const store = offer?.store;
     try {
+        // withoutAppOpen: nenhum app open com a compra na tela nem logo depois dela (utils/fullscreen-guard.ts).
         let result: {customerInfo: CustomerInfo; productIdentifier: string};
         switch (store?.kind) {
             case "product":
-                result = await Purchases.purchaseStoreProduct(store.product);
+                result = await withoutAppOpen(() => Purchases.purchaseStoreProduct(store.product));
                 break;
             case "option":
-                result = await Purchases.purchaseSubscriptionOption(store.option);
+                result = await withoutAppOpen(() => Purchases.purchaseSubscriptionOption(store.option));
                 break;
             case "promotional": {
                 // A assinatura da Apple vence: pede de novo na hora da compra.
                 const signed = await Purchases.getPromotionalOffer(store.product, store.discount);
                 if (!signed) return {status: "failed", code: "promotional_offer_unsigned", message: "getPromotionalOffer não devolveu a assinatura da oferta"};
-                result = await Purchases.purchaseDiscountedProduct(store.product, signed);
+                result = await withoutAppOpen(() => Purchases.purchaseDiscountedProduct(store.product, signed));
                 break;
             }
             case "winback":
-                result = await Purchases.purchaseProductWithWinBackOffer(store.product, store.offer);
+                result = await withoutAppOpen(() => Purchases.purchaseProductWithWinBackOffer(store.product, store.offer));
                 break;
             default:
                 return {status: "failed", code: "not_purchasable", message: `a oferta "${offer?.name}" não tem compra conferida na loja`};

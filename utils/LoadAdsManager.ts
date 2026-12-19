@@ -12,6 +12,7 @@ import {generatePlacementId, isAdTypeBlocked, isPlacementBlocked} from "./AdPlac
 import {PremiumUtils} from "./PremiumUtils";
 import {logAdRevenue} from "./ad-revenue";
 import {createAdPreloader, isPastMaxWait, readAdPreloadSettings} from "./ad-preload";
+import {holdAppOpen, noteFullscreenAdClosed} from "./fullscreen-guard";
 
 type LoadAdsManagerType = {
     showInterstitial: (unitId?: string, tag?: string) => Promise<boolean>;
@@ -165,11 +166,15 @@ whenConsentFlowDone()
 // da pré-carga. Resolve true no CLOSED e false em erro.
 const presentInterstitial = (interstitial: InterstitialAd, request: AdRequest, analytics: any) =>
     new Promise<boolean>((resolve) => {
+        // Nenhum app open com o intersticial na tela nem logo depois dele (utils/fullscreen-guard.ts).
+        const releaseAppOpen = holdAppOpen();
         interstitial.addAdEventListener(AdEventType.OPENED, (e) => {
             logAdEvent(analytics, "OPENED", e, request.placementId);
             StatusBar.setHidden(true);
         });
         interstitial.addAdEventListener(AdEventType.CLOSED, (e) => {
+            releaseAppOpen();
+            noteFullscreenAdClosed();
             logAdEvent(analytics, "AdCLOSED", e, request.placementId);
             StatusBar.setHidden(false);
             resolve(true);
@@ -177,6 +182,7 @@ const presentInterstitial = (interstitial: InterstitialAd, request: AdRequest, a
             void preloadInterstitial(request.adUnitId);
         });
         interstitial.addAdEventListener(AdEventType.ERROR, (e) => {
+            releaseAppOpen(false);
             logAdEvent(analytics, "AdERROR", e, request.placementId);
             resolve(false);
         });
@@ -184,10 +190,14 @@ const presentInterstitial = (interstitial: InterstitialAd, request: AdRequest, a
         interstitial.addAdEventListener(AdEventType.PAID, (e) => {
             logAdRevenue("interstitial", request.placementId, e, interstitial);
         });
-        try {
-            interstitial.show().catch(() => resolve(false));
-        } catch {
+        const onShowFailed = () => {
+            releaseAppOpen(false);
             resolve(false);
+        };
+        try {
+            interstitial.show().catch(onShowFailed);
+        } catch {
+            onShowFailed();
         }
     });
 
@@ -270,9 +280,15 @@ const LoadAdsManager: LoadAdsManagerType = {
             const analytics = app ? getAnalytics(app) : null;
             return await new Promise<boolean>((resolve) => {
                 const ad = RewardedAd.createForAdRequest(request.adUnitId, {});
+                // Nenhum app open com o rewarded na tela nem logo depois dele (utils/fullscreen-guard.ts).
+                let releaseAppOpen: (closed?: boolean) => void = () => {};
                 ad.addAdEventListener(RewardedAdEventType.LOADED, (e) => {
                     logAdEvent(analytics, "AdLOADED", e, request.placementId);
-                    ad.show().catch(() => resolve(false));
+                    releaseAppOpen = holdAppOpen();
+                    ad.show().catch(() => {
+                        releaseAppOpen(false);
+                        resolve(false);
+                    });
                 });
                 ad.addAdEventListener(AdEventType.OPENED, (e) => {
                     logAdEvent(analytics, "OPENED", e, request.placementId);
@@ -284,11 +300,14 @@ const LoadAdsManager: LoadAdsManagerType = {
                     resolve(true);
                 });
                 ad.addAdEventListener(AdEventType.CLOSED, (e) => {
+                    releaseAppOpen();
+                    noteFullscreenAdClosed();
                     logAdEvent(analytics, "AdCLOSED", e, request.placementId);
                     StatusBar.setHidden(false);
                     resolve(false);
                 });
                 ad.addAdEventListener(AdEventType.ERROR, (e) => {
+                    releaseAppOpen(false);
                     logAdEvent(analytics, "AdERROR", e, request.placementId);
                     resolve(false);
                 });

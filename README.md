@@ -716,6 +716,19 @@ usam: só conta a saída e a volta do app inteiro. A lib detecta o módulo nativ
 ele, e no iOS, continua no `AppState`. O módulo é nativo: precisa de build novo, não chega por OTA. No Metro aparece
 `[expo-utils] AppOpen trigger: process-lifecycle` (ou `app-state`).
 
+**Nunca junto de outra tela cheia (1.5.13+).** Com um intersticial, um rewarded ou uma compra na tela, e nos 10 s depois que
+fecham, a volta ao app não mostra app open: o AdMob pede para não pôr app open por cima de outro anúncio nem logo antes ou
+depois dele. Vale em qualquer gatilho, também quando a pessoa toca no anúncio, vai para a loja e volta. O `LoadAdsManager`, o
+`PaywallUtils`/`usePaywall` e as ofertas da retenção já passam por isso, sem o app fazer nada. Compra que o app chama direto no
+`react-native-purchases`, ou anúncio de tela cheia do próprio app, entra com o `withoutAppOpen`:
+
+```typescript
+import {withoutAppOpen} from "expo-utils";
+
+// Devolve (ou rejeita com) o mesmo que a função de dentro.
+const {customerInfo} = await withoutAppOpen(() => Purchases.purchasePackage(pkg));
+```
+
 **Pré-carga (desligada por padrão).** Chaves no bloco `utils` (tabela acima). Ligada, a lib guarda um anúncio pronto;
 na hora de mostrar usa o pronto se estiver dentro da validade, senão carrega na hora, como antes; depois de fechar,
 pré-carrega o próximo. O app open pré-carrega o 1º quando o fluxo de UMP/ATT da lib termina, com teto de 2 min (vale
@@ -732,8 +745,9 @@ carregar junto com ele. O intersticial pré-carrega o 1º no fim desse fluxo, se
 fechamento. Premium, ads desligados, bloqueio do
 tipo no `ad_blocklist` (`appopen`, `interstitial` ou `*`) e unitId valem também na pré-carga; bloqueio de página ou de
 placement vale na hora de mostrar. Posição e frequência não mudam. No
-Android sem o `react-native-applifecycle`, o falso retorno (fechar diálogo, intersticial…) continua mostrando app open,
-como antes; com a pré-carga ligada, ele aparece na hora em vez de depois da carga.
+Android sem o `react-native-applifecycle`, o falso retorno (fechar diálogo de permissão, compartilhamento…) continua mostrando
+app open, como antes; com a pré-carga ligada, ele aparece na hora em vez de depois da carga. Fechar intersticial, rewarded ou
+compra da lib não mostra mais (acima).
 
 **Espera máxima** (`ad_load_max_wait_seconds`, padrão sem limite): vale quando o anúncio carrega na hora de mostrar.
 Passou do limite, o `showInterstitial` resolve `true` e o fluxo segue; o anúncio que chegar depois não aparece (com a
