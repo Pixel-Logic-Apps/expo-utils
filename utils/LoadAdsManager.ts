@@ -14,9 +14,22 @@ import {logAdRevenue} from "./ad-revenue";
 import {createAdPreloader, isPastMaxWait, readAdPreloadSettings} from "./ad-preload";
 import {holdAppOpen, noteFullscreenAdClosed} from "./fullscreen-guard";
 
+export type ShowRewardedOptions = {
+    /**
+     * Espera máxima pela carga (0 ou ausente = sem limite). Passou: `false`, e o anúncio que chegar depois não aparece. Um limite
+     * só no app não basta: ele segue, e o anúncio atrasado abre por cima da tela seguinte.
+     */
+    maxWaitMs?: number;
+    /**
+     * Responder quando o anúncio FECHA, com `true` se houve recompensa. Sem ela, o `true` sai na recompensa, com o anúncio ainda
+     * na tela. Use quando a próxima ação mostra algo (resultado, pedido de avaliação).
+     */
+    untilClosed?: boolean;
+};
+
 type LoadAdsManagerType = {
     showInterstitial: (unitId?: string, tag?: string) => Promise<boolean>;
-    showRewarded: (unitId?: string, tag?: string) => Promise<boolean>;
+    showRewarded: (unitId?: string, tag?: string, options?: ShowRewardedOptions) => Promise<boolean>;
 };
 
 const getFirebaseApp = () => {
@@ -269,7 +282,7 @@ const LoadAdsManager: LoadAdsManagerType = {
             if (waited) releasedAt.interstitial = 0;
         }
     },
-    showRewarded: async (unitId?: string, tag?: string): Promise<boolean> => {
+    showRewarded: async (unitId?: string, tag?: string, {maxWaitMs = 0, untilClosed = false}: ShowRewardedOptions = {}): Promise<boolean> => {
         let waited = false;
         try {
             const request = await resolveAdRequest("rewarded", unitId, tag);
@@ -280,9 +293,26 @@ const LoadAdsManager: LoadAdsManagerType = {
             const analytics = app ? getAnalytics(app) : null;
             return await new Promise<boolean>((resolve) => {
                 const ad = RewardedAd.createForAdRequest(request.adUnitId, {});
+                const startedAt = Date.now();
+                let earned = false;
+                let gaveUp = false;
                 // Nenhum app open com o rewarded na tela nem logo depois dele (utils/fullscreen-guard.ts).
                 let releaseAppOpen: (closed?: boolean) => void = () => {};
+                // O timer só libera o fluxo na hora do limite: se o Android o suspender, quem encerra é o LOADED/ERROR.
+                const timer =
+                    maxWaitMs > 0
+                        ? setTimeout(() => {
+                              gaveUp = true;
+                              resolve(false);
+                          }, maxWaitMs)
+                        : undefined;
                 ad.addAdEventListener(RewardedAdEventType.LOADED, (e) => {
+                    clearTimeout(timer);
+                    if (gaveUp || isPastMaxWait(startedAt, Date.now(), maxWaitMs)) {
+                        resolve(false);
+                        ad.removeAllListeners();
+                        return;
+                    }
                     logAdEvent(analytics, "AdLOADED", e, request.placementId);
                     releaseAppOpen = holdAppOpen();
                     ad.show().catch(() => {
@@ -297,18 +327,21 @@ const LoadAdsManager: LoadAdsManagerType = {
                 ad.addAdEventListener(RewardedAdEventType.EARNED_REWARD, (e) => {
                     logAdEvent(analytics, "REWARDED", e, request.placementId);
                     StatusBar.setHidden(true);
-                    resolve(true);
+                    earned = true;
+                    if (!untilClosed) resolve(true);
                 });
                 ad.addAdEventListener(AdEventType.CLOSED, (e) => {
                     releaseAppOpen();
                     noteFullscreenAdClosed();
                     logAdEvent(analytics, "AdCLOSED", e, request.placementId);
                     StatusBar.setHidden(false);
-                    resolve(false);
+                    resolve(earned);
                 });
                 ad.addAdEventListener(AdEventType.ERROR, (e) => {
+                    clearTimeout(timer);
                     releaseAppOpen(false);
-                    logAdEvent(analytics, "AdERROR", e, request.placementId);
+                    // Depois da espera máxima a chamada já terminou: o erro não é mais dela.
+                    if (!gaveUp) logAdEvent(analytics, "AdERROR", e, request.placementId);
                     resolve(false);
                 });
                 // ILRD: receita da impressão (valor/moeda/precisão) — ver utils/ad-revenue.ts.
