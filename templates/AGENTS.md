@@ -248,6 +248,10 @@ rede vem junto — inclusive o da Unity no Android, que o adapter não traz e o 
 
 **Permitido/esperado no app:**
 
+- Banner: `<BannerAdComponent tag="home" />`, com `size="large"` para a faixa grande e `placement="top"`
+  quando ele fica no topo da tela. Ele abre grande e a pessoa minimiza: só nas pontas da tela, nunca no
+  meio do conteúdo. O dono troca sem versão nova por `banner_size`, `banner_collapsible_enabled` e
+  `banner_collapsible_min_interval_seconds` (bloco `utils`).
 - `["expo-utils", { "mediation": false }]` (ou `["applovin", "meta"]`) só quando houver motivo
   real — peso de build, rede não aprovada na conta.
 - Botão **"Privacidade dos anúncios"** nos ajustes chamando `Utils.showPrivacyOptionsForm()`

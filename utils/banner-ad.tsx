@@ -5,8 +5,23 @@ import {generatePlacementId, isPlacementBlocked} from "./AdPlacementTracker";
 import {PremiumUtils} from "./PremiumUtils";
 import {logAdRevenue} from "./ad-revenue";
 import {bannerConfirmed} from "./safe-banner-ad";
+import {chooseBannerFormat, type BannerFormat} from "./banner-options";
+import type {BannerPlacement, BannerSize} from "./types";
 
-export default function BannerAdComponent({unitId, tag}: {unitId?: string; tag?: string}) {
+type Props = {
+    unitId?: string;
+    /** Nome do lugar nos relatórios e no ad_blocklist. */
+    tag?: string;
+    /**
+     * `standard` (padrão) ou `large`: a faixa grande do AdMob, até 20% da altura da tela, entre 50 e 150 pontos. O
+     * `banner_size` do Remote Config, quando tem valor, vence. Alturas no README.
+     */
+    size?: BannerSize;
+    /** Onde o banner fica na tela (padrão `bottom`): é para esse lado que o recolhível fecha. O Google só aceita as pontas. */
+    placement?: BannerPlacement;
+};
+
+export default function BannerAdComponent({unitId, tag, size, placement}: Props) {
     // Só aparece com o anúncio confirmado ligado (bannerConfirmed), nunca antes da confirmação.
     const [IS_ADS_ENABLED, setIsAdsEnabled] = useState(false);
     const adUnits = (global as any).adUnits || {};
@@ -20,6 +35,8 @@ export default function BannerAdComponent({unitId, tag}: {unitId?: string; tag?:
     const placementId = placementIdRef.current;
 
     const [isBlocked, setIsBlocked] = useState(() => isPlacementBlocked(placementId));
+    // Tamanho e recolhível deste banner, decididos uma vez, logo antes do pedido: trocar depois recarregaria o anúncio.
+    const formatRef = useRef<BannerFormat>({size: "standard", collapsible: "bottom"});
 
     useEffect(() => {
         let mounted = true;
@@ -40,6 +57,7 @@ export default function BannerAdComponent({unitId, tag}: {unitId?: string; tag?:
             const confirmed = bannerConfirmed(remoteConfigSettings);
             // ads_wait_consent_enabled: só depois do UMP e da resposta do ATT (desligada, na hora).
             if (confirmed) await whenAdsConsentReady();
+            if (mounted && confirmed) formatRef.current = chooseBannerFormat({size, placement}, remoteConfigSettings);
             if (mounted) setIsAdsEnabled(confirmed);
             expoUtilsLog("bannerUnitIds", bannerUnitId);
         };
@@ -58,15 +76,12 @@ export default function BannerAdComponent({unitId, tag}: {unitId?: string; tag?:
     // e derruba o app sem error boundary — sem ad é melhor que crash.
     if (!bannerUnitId) return null;
 
+    const {size: bannerSize, collapsible} = formatRef.current;
     return (
         IS_ADS_ENABLED && (
             <BannerAd
-                size={BannerAdSize.ANCHORED_ADAPTIVE_BANNER}
-                requestOptions={{
-                    networkExtras: {
-                        collapsible: "bottom",
-                    },
-                }}
+                size={bannerSize === "large" ? BannerAdSize.LARGE_ANCHORED_ADAPTIVE_BANNER : BannerAdSize.ANCHORED_ADAPTIVE_BANNER}
+                requestOptions={collapsible ? {networkExtras: {collapsible}} : undefined}
                 unitId={bannerUnitId}
                 // ILRD: receita da impressão (valor/moeda/precisão) — ver utils/ad-revenue.ts.
                 onPaid={(e) => logAdRevenue("banner", placementId, e)}

@@ -1309,6 +1309,8 @@ abrir. A lib já trata as duas gerações (seção 2.4).
   depois que fecham, a volta ao app não mostra app open, com ou sem o `react-native-applifecycle`. O app que compra direto
   no `react-native-purchases`, ou que mostra anúncio de tela cheia próprio, põe a chamada dentro do `withoutAppOpen`:
   `await withoutAppOpen(() => Purchases.purchasePackage(pkg))`.
+- **Banner grande (1.5.13):** `<BannerAdComponent size="large" />` (ou `banner_size` no Remote Config) e `placement="top"` para
+  o banner do topo. Alturas para reservar a faixa no README.
 - Pré-carga e espera máxima dos anúncios: chaves opcionais do `utils` (§5.4), desligadas por padrão; nada muda no
   código do app.
 - Review local do app pode coexistir com overlay da lib — controle via `review_type` no RC para não double-prompt

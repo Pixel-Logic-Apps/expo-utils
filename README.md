@@ -349,6 +349,9 @@ Para uso sem hook, use `new PaywallController({t})` ou os métodos estáticos de
 | `ad_preload_error_pause_seconds` | number | Segundos sem nova pré-carga depois de um erro de carga, medidos pela hora (sem timer). Padrão `0` |
 | `resume_config` | string | Config na volta ao app: `"off"` (padrão: nada muda até fechar o app) ou `"on_leave"` (busca ao sair e, se mudou, aplica com a pessoa fora e as telas remontam) ([detalhes](#remote-config-na-volta-ao-app)) |
 | `ad_load_max_wait_seconds` | number | Espera máxima quando o app open ou o intersticial carrega na hora de mostrar: passou, o app segue sem anúncio e o que chegar depois não aparece. Padrão `0` = sem limite |
+| `banner_size` | string | Tamanho do `BannerAdComponent`: `"standard"` ou `"large"`. Com valor válido, vence a prop `size`; sem valor, vale a prop, que por padrão é `standard` ([alturas](#banneradcomponent)) |
+| `banner_collapsible_enabled` | boolean | Banner que abre grande por cima da tela e a pessoa minimiza na seta (recolhível). Padrão `true`; `false` = banner comum, do mesmo tamanho |
+| `banner_collapsible_min_interval_seconds` | number | Segundos, no mínimo, entre dois pedidos de banner recolhível, somando todos os banners do app; dentro do intervalo sai o banner comum. Padrão `0` = sem intervalo |
 | `ads_wait_consent_enabled` | boolean | Anúncio só depois do consentimento da abertura: banner, intersticial, rewarded e app open (e as pré-cargas) esperam a resposta do UMP (se ele negar, a sessão fica sem anúncio) e, no iPhone, a do ATT (o pedido já sai com o IDFA de quem permitiu). Intersticial e rewarded pedidos antes disso esperam até 10 s; passou (ou o UMP negou), o intersticial segue sem anúncio e o rewarded devolve `false` (sem recompensa). Só um pedido de cada formato espera e, quando o consentimento chega, segura o formato até o anúncio dele terminar (no máximo 1 min): os que chegam nesse meio seguem na hora, sem anúncio, como depois dos 10 s. Limites de segurança, com o app fora do segundo plano: 1 min para o pedido de rede do UMP (o formulário na tela espera a pessoa, sem limite), 1 min depois de o alerta do ATT aparecer e 3 min se o alerta não chegar a sair (inclusive com `attDialogOnOpen: false` e o app sem pedir). Com `umpDialogOnOpen: false`, os anúncios esperam o `requestUmpConsent` do app, sem limite. Anúncio do próprio app: `await whenAdsConsentReady()` (de `expo-utils/utils/Utils`; espera também o Remote Config da abertura) antes de carregar; no 1º render, `isAdsConsentReady(true)`. Padrão `false` = como antes (o banner já na primeira tela) |
 | `promotional` | object | Configuração de conteúdo promocional (veja seção dedicada) |
 | `tiktokads` | object | Configurações do TikTok Ads SDK (`token`, `appid`, `tkappid`, `isdebug`) |
@@ -680,6 +683,9 @@ if (userEarnedReward) {
 
 // Banner com tag para placement tracking
 <BannerAdComponent tag="home-bottom" />
+
+// Faixa grande, no topo da tela (alturas e recolhível na seção BannerAdComponent)
+<BannerAdComponent tag="home-top" size="large" placement="top" />
 ```
 
 ### Verificações Automáticas
@@ -880,15 +886,46 @@ import { ExpoUtilsStyles } from 'expo-utils';
 ### BannerAdComponent
 
 ```typescript
-// Props: unitId? (string) e tag? (string)
+// Props: unitId? (string), tag? (string), size? ("standard" | "large") e placement? ("bottom" | "top")
 <BannerAdComponent />
 <BannerAdComponent unitId="ca-app-pub-xxx/xxx" />
 <BannerAdComponent tag="settings-bottom" />
+<BannerAdComponent tag="home" size="large" />
+<BannerAdComponent tag="calendario" size="large" placement="top" />
 ```
 
 O `tag` é usado pelo sistema de Ad Placement Tracking para gerar IDs únicos de placement (e poder bloquear via `ad_blocklist`).
 
-**`expo-utils/utils/safe-banner-ad` (desde a 1.5.6):** o banner reserva o espaço enquanto carrega, então o anúncio entra sem mover o conteúdo (orientação do AdMob: reservar o espaço ao carregar a tela). Se a 1ª carga não tiver anúncio (no fill), o `BannerAd` sai da árvore e não sobra espaço em branco; nova tentativa só quando o componente montar de novo. Depois do 1º anúncio, falha de refresh é ignorada e o anúncio anterior continua na tela. O `banner-ad` não mudou. (A 1.5.5 deixava o banner com altura 0 até carregar: o anúncio entrava empurrando o conteúdo e um refresh que falhava escondia o anúncio carregado. Não use a 1.5.5.)
+**Tamanho (`size`, 1.5.13+).** `standard` (padrão) é o banner de sempre; `large` é a faixa grande do AdMob, com até 20% da altura
+da tela, entre 50 e 150 pontos. A chave `banner_size` do Remote Config, com valor válido, vence a prop. Altura que o banner
+ocupa, em pontos, com o aparelho em pé e o banner na largura toda (calculada pela fórmula do SDK, não medida em aparelho):
+
+| Largura da tela | `standard` (iOS) | `large` |
+|-----------------|------------------|---------|
+| iPhone 375 | 59 | 117 |
+| iPhone 393 | 61 | 123 |
+| iPhone 402 | 63 | 126 |
+| iPhone 430 | 67 | 134 |
+| iPhone 440 | 68 | 138 |
+| iPad | 90 | 150 |
+| Android 360 | (nota) | 113 |
+| Android 412 | (nota) | 129 |
+
+Nota: no Android com a `react-native-google-mobile-ads` 17.3 ou mais nova, `standard` e `large` são o mesmo tamanho grande (ela
+trata os dois nomes igual). Lá a prop só faz diferença com uma versão mais velha (aí o `standard` é 56 e 64).
+
+O tamanho é conhecido antes de o anúncio chegar, então o conteúdo não pula quando ele carrega. Para reservar a faixa já no 1º
+render, antes de a lib confirmar que há anúncio, use as alturas da tabela.
+
+**Banner que abre grande (recolhível).** O banner abre por cima da tela e a pessoa minimiza na seta; fechado, fica na altura da
+tabela. Já era o padrão e vale nos dois tamanhos, no iPhone e no Android. `placement` diz em que ponta da tela o banner está
+(`bottom`, o padrão, ou `top`), e é para lá que ele fecha: o Google só aceita as duas pontas, nunca no meio do conteúdo. Pelo
+Remote Config, `banner_collapsible_enabled: false` desliga e `banner_collapsible_min_interval_seconds` põe um intervalo mínimo
+entre dois deles. O Google não recomenda pedir o recolhível em todo banner (atrapalha quem usa) e, para a atualização automática
+desse formato, sugere 180 s ou mais: um bom ponto de partida para o intervalo. Nem todo pedido volta recolhível: só a demanda
+do próprio Google tem esse formato, e rede de mediação mostra o banner comum.
+
+**`expo-utils/utils/safe-banner-ad` (desde a 1.5.6):** o banner reserva o espaço enquanto carrega, então o anúncio entra sem mover o conteúdo (orientação do AdMob: reservar o espaço ao carregar a tela). Se a 1ª carga não tiver anúncio (no fill), o `BannerAd` sai da árvore e não sobra espaço em branco; nova tentativa só quando o componente montar de novo. Depois do 1º anúncio, falha de refresh é ignorada e o anúncio anterior continua na tela. As props `size` e `placement` e as chaves `banner_*` valem só para o `banner-ad`. (A 1.5.5 deixava o banner com altura 0 até carregar: o anúncio entrava empurrando o conteúdo e um refresh que falhava escondia o anúncio carregado. Não use a 1.5.5.)
 
 ## 📬 Gerenciamento de Tópicos FCM
 

@@ -83,6 +83,15 @@ export type PrepareOptions = {
 /** Um diálogo da lib na abertura: consentimento do UMP, alerta do ATT (iOS) ou permissão de notificação. */
 export type OpenDialog = "ump" | "att" | "push";
 
+/**
+ * Tamanho do banner do `BannerAdComponent` (prop `size` e chave `banner_size`): `standard`, o de sempre, ou `large`, a faixa
+ * grande do AdMob (até 20% da altura da tela, entre 50 e 150 pontos).
+ */
+export type BannerSize = "standard" | "large";
+
+/** Ponta da tela em que o banner fica (prop `placement` do `BannerAdComponent`). */
+export type BannerPlacement = "bottom" | "top";
+
 export interface AppStrings {
     rckey?: string;
     adUnits?: AdUnits;
@@ -378,6 +387,29 @@ export interface RemoteConfigUtilsType {
      * @default 0 (sem limite)
      */
     ad_load_max_wait_seconds?: number;
+    /**
+     * Tamanho do banner. large: a faixa grande do AdMob, até 20% da altura da tela, entre 50 e 150 pontos. Com valor, vence
+     * a prop size do app.
+     * @section Anúncios
+     * @label Tamanho do banner
+     * @default o que o app pediu (standard)
+     */
+    banner_size?: BannerSize;
+    /**
+     * Banner que abre grande por cima da tela e a pessoa minimiza na seta. Desligado: banner comum, do mesmo tamanho.
+     * @section Anúncios
+     * @label Banner que abre grande
+     * @default ligado
+     */
+    banner_collapsible_enabled?: boolean;
+    /**
+     * Segundos, no mínimo, entre dois pedidos de banner que abre grande, somando todos os banners do app. Dentro do
+     * intervalo, o banner sai comum. 0 = sem intervalo.
+     * @section Anúncios
+     * @label Intervalo do banner que abre grande (s)
+     * @default 0 (sem intervalo)
+     */
+    banner_collapsible_min_interval_seconds?: number;
     /**
      * Anúncio só depois do consentimento da abertura: banner, intersticial, rewarded e app open (e as pré-cargas) esperam
      * a resposta do UMP (se ele negar, a sessão fica sem anúncio) e, no iPhone, a do ATT, para o pedido já sair com o IDFA

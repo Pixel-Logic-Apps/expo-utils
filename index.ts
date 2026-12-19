@@ -5,7 +5,7 @@ export type {HotUpdaterGeneration, InitHotUpdaterOptions} from "./utils/hot-upda
 export {PremiumUtils} from "./utils/PremiumUtils";
 export {ExpoUtilsLayout} from "./utils/ExpoUtilsLayout";
 export {ExpoUtilsStyles} from "./utils/styles";
-export type {AppConfig, AppStrings, AdUnits, RemoteConfigUtilsType, RemoteConfigScreensType, RemoteConfigSettingsType, ReviewStyle, ReviewType, FacebookConfig, RevenueCatKeys, PromotionalType, PromotionalConfig, PromotionalShadow, RetentionConfig, RetentionTexts, RetentionSegment, RetentionStyle, RetentionOfferType, RetentionSegmentConfig, RetentionOfferConfig, RetentionPeriodUnit} from "./utils/types";
+export type {AppConfig, AppStrings, AdUnits, BannerPlacement, BannerSize, RemoteConfigUtilsType, RemoteConfigScreensType, RemoteConfigSettingsType, ReviewStyle, ReviewType, FacebookConfig, RevenueCatKeys, PromotionalType, PromotionalConfig, PromotionalShadow, RetentionConfig, RetentionTexts, RetentionSegment, RetentionStyle, RetentionOfferType, RetentionSegmentConfig, RetentionOfferConfig, RetentionPeriodUnit} from "./utils/types";
 export type {Translations, RetentionTranslations, RetentionPluralForms} from "./utils/i18n";
 export {getLocalizedMessages, translations, getSystemLanguage} from "./utils/i18n";
 export {default as RouteTracker} from "./utils/RouteTracker";
