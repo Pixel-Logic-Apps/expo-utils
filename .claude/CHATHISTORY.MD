@@ -3394,3 +3394,29 @@ Ainda existia. No Android sem o `react-native-applifecycle`, o AppState vira `ba
 - App que compra direto no `react-native-purchases` precisa do `withoutAppOpen` para ter a mesma proteção.
 - O `tests/dialog-order.test.ts` passa do limite de 5 s por teste do bun com o Mac muito carregado, e um que estoura derruba os seguintes. Rode com `bun test --timeout 120000`.
 - expo-bobbie-goods-skia, expo-titulo-eleitor e expo-titulo-eleitor-ota-2510 usam a lib sem tag: o próximo install traz a main.
+
+## 2026-12-19 — 1.5.14 publicada: o banner recolhível abre grande no iPhone, app open da abertura com mediação lenta e OTA que não segura a abertura (versão, etiqueta e push)
+
+### Pedido
+Consulta Bolsa Família (Bruno): banner maior, "com aquele que cresce sozinho", e app open ao abrir. Os três defeitos apareceram testando a 1.5.13 no app de verdade, em versão Release.
+
+### Causas
+- **Recolhível que não abria:** na arquitetura nova do iPhone, o nativo da react-native-google-mobile-ads manda o `onSizeChange` da montagem com o `_eventEmitter` ainda nulo. O banner ficava 0x0 até o `onAdLoaded`, nascia por baixo da barra, e o SDK não abre o recolhível fora do lugar (`isCollapsible` = YES, entrava pequeno).
+- **App open que não saía na abertura:** o pedido esperava o `initialize`, que só termina com todas as redes de mediação de pé, e gastava os 4 s.
+- **Abertura presa no OTA:** o boot esperava o download da atualização não obrigatória, que não tem limite útil de tempo.
+
+### Ações
+- `c3491cf`: sem `shouldForceUpdate`, a abertura espera só a checagem; o download segue com o app aberto.
+- `0bd5d9a`: a espera pelas redes vai até a metade da espera máxima.
+- `d0c6cc3`: `utils/banner-slot.tsx` e `bannerHeight`; valem para o `banner-ad` e o `safe-banner-ad`, só no iPhone.
+- Versão 1.5.14, etiqueta anotada `v1.5.14`, push da main e da etiqueta.
+
+### Verificação
+- Suíte inteira: 47 arquivos, 0 falha. App do Bolsa Família: `tsc` e `eslint` sem erro, 51 testes.
+- iPhone 18 Pro Max (simulador, Release, bloco de teste recolhível do Google): abriu grande em 3 de 3 no pé e 1 de 1 no alto, minimiza na seta e some ao trocar de aba ou de tela. App open na abertura: 4 de 5.
+- Altura do banner perguntada ao SDK 13.13, em pé e deitado: igual à conta do `bannerHeight`.
+- NÃO testado em aparelho de verdade, nem nos outros apps.
+
+### Atenção
+- O que muda sem ligar nada: no iPhone, o espaço do banner aparece já no pedido (antes, só quando o anúncio chegava), como no Android. Sem anúncio na 1ª carga, o espaço sai.
+- Só JavaScript: pode ir por OTA nos apps que já estão na 1.5.x. Quem usa tag continua na tag dele.
