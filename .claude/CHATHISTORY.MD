@@ -3420,3 +3420,32 @@ Consulta Bolsa Família (Bruno): banner maior, "com aquele que cresce sozinho", 
 ### Atenção
 - O que muda sem ligar nada: no iPhone, o espaço do banner aparece já no pedido (antes, só quando o anúncio chegava), como no Android. Sem anúncio na 1ª carga, o espaço sai.
 - Só JavaScript: pode ir por OTA nos apps que já estão na 1.5.x. Quem usa tag continua na tag dele.
+
+## 2026-12-19 — 1.5.15 publicada: o toque no aviso chega ao app, alerta com "Ver", premiado que espera fechar e config lida sem trocar a sessão (versão, etiqueta e push)
+
+### Pedido
+Consulta Bolsa Família (Bruno): a revisão do código do app achou quatro defeitos que nascem na biblioteca.
+
+### Causas
+- **Aviso tocado com o app fechado abria no Início:** o iPhone entrega o toque uma vez só. A lib lia primeiro, e o app, que lia depois (com o app open da abertura no meio), ficava sem ele.
+- **Alerta do app aberto:** sempre "Nova Mensagem" e só "OK", sem jeito de ir à tela do aviso.
+- **Premiado:** sem limite de espera, e resolvia na recompensa, com o anúncio ainda na tela. O pedido de avaliação do app abria embaixo dele.
+- **APNs:** o `ensureApnsReady` guardava a falha a sessão toda.
+- O app precisava ler as datas novas do Remote Config sem trocar a config da sessão.
+
+### Ações
+- `utils/push-open.ts` e `onPushOpened(abrir, podeAbrir)`. O toque é lido no começo do `prepare`, e o do app fechado fica guardado até alguém ouvir.
+- O alerta do app aberto mostra o título da notificação e ganha "Ver"/"Fechar" (12 línguas) quando algum `podeAbrir` aceita. Novo `open_state: foreground`.
+- `showRewarded(unitId, tag, {maxWaitMs, untilClosed})`. Sem opções, é como antes.
+- `ensureApnsReady` tenta de novo depois de uma falha; no simulador continua `false`.
+- `fetchRemoteConfig()` exportada: busca sem aplicar.
+- Versão 1.5.15, etiqueta anotada `v1.5.15`, push da main e da etiqueta.
+
+### Verificação
+- Suíte inteira: 49 arquivos, 832 testes, 0 falha. `tsc` sem erro.
+- App do Bolsa Família com a 1.5.15: `tsc`, `eslint` e 65 testes sem erro. As telas foram compiladas como no build (React Compiler) e montadas: Consulta, Assistente e avaliação depois do premiado.
+- NÃO testado em aparelho de verdade. O toque com o app fechado foi provado só nos testes.
+
+### Atenção
+- Muda para todo app: o alerta do app aberto passa a mostrar o título da notificação, no lugar de "Nova Mensagem". O "Ver" só aparece em app que chama `onPushOpened`.
+- Só JavaScript: pode ir por OTA nos apps que já estão na 1.5.x.
