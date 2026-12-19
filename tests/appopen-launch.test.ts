@@ -369,6 +369,40 @@ describe("ligado: sobre o carregamento, e o app só aparece depois", () => {
         expect(ads()).toHaveLength(1);
     });
 
+    test("rede de mediação que não termina de subir: passada a metade da espera, pede com as que já subiram e mostra", async () => {
+        state.initialize = never;
+        await open(ON);
+        await advance(1999);
+        expect(ads()).toHaveLength(0);
+        await advance(1);
+        expect(ads()).toHaveLength(1);
+        ads()[0].emit("loaded");
+        await flush();
+        expect(trace.slice(-1)).toEqual(["anuncio:mostra"]);
+        expect(isReady()).toBe(false);
+        await ads()[0].open();
+        await ads()[0].close();
+        expect(isReady()).toBe(true);
+    });
+
+    test("a metade conta a espera do Remote Config e começa antes do consentimento", async () => {
+        state.rcUtils = {appopen_on_launch_max_wait_seconds: 10};
+        state.initialize = never;
+        state.storage.set(CONSENT_KEY, "error|granted|granted");
+        state.ump = {status: "UNKNOWN", canRequestAds: false};
+        let answer: (value: any) => void = () => {};
+        state.umpUpdate = () => new Promise((resolve) => (answer = resolve));
+        await open(ON);
+        await advance(3000);
+        answer({status: "NOT_REQUIRED", canRequestAds: true});
+        await flush();
+        expect(trace).toContain("sdk:initialize");
+        await advance(1999);
+        expect(ads()).toHaveLength(0);
+        await advance(1);
+        expect(ads()).toHaveLength(1);
+    });
+
     test("receita com o placement fixo da abertura", async () => {
         await open(ON);
         ads()[0].emit("loaded");
@@ -438,15 +472,19 @@ describe("nunca prende a pessoa", () => {
         expect(trace).toEqual(["app:liberado"]);
     });
 
-    test("initialize ou consulta do UMP presos: libera na espera máxima e não pede anúncio depois", async () => {
+    test("initialize ou consulta do UMP presos: libera na espera máxima e não pede outro anúncio depois", async () => {
         let ready: (value: any) => void = () => {};
         state.initialize = () => new Promise((resolve) => (ready = resolve));
         await open(ON);
-        await advance(4000);
+        await advance(2000);
+        expect(ads()).toHaveLength(1); // o pedido da metade da espera
+        await advance(2000);
         expect(isReady()).toBe(true);
         ready([]);
+        ads()[0].emit("loaded");
         await flush();
-        expect(ads()).toHaveLength(0);
+        expect(trace).not.toContain("anuncio:mostra");
+        expect(ads()).toHaveLength(1);
 
         // A consulta que responde depois da espera também não sobe o SDK: agora quem faz isso é a cadeia da abertura.
         state.storage.set(CONSENT_KEY, "error|granted|granted");

@@ -252,16 +252,22 @@ type LaunchAppOpen = {
     initialize: () => Promise<unknown>;
 };
 
-// Premium, consentimento, initialize e carga, um depois do outro. null: sem anúncio agora.
-const loadLaunchAppOpen = async (unitId: string, isLate: () => boolean, {consentKnown, initialize}: LaunchAppOpen): Promise<AppOpenAd | null> => {
+// Premium, consentimento, initialize e carga, um depois do outro. null: sem anúncio agora. `halfWait`: metade da espera máxima.
+const loadLaunchAppOpen = async (
+    unitId: string,
+    isLate: () => boolean,
+    halfWait: Promise<void>,
+    {consentKnown, initialize}: LaunchAppOpen,
+): Promise<AppOpenAd | null> => {
     if (await PremiumUtils.getIsPremiumStatus()) return null;
     if (!(await consentKnown())) {
         expoUtilsLog("[expo-utils] AppOpen na abertura: consentimento ou ATT ainda sem resposta — sem anúncio.");
         return null;
     }
     if (isLate()) return null;
-    // Com mediação, o Google manda esperar o initialize antes de pedir anúncio.
-    await initialize();
+    // Com mediação, o Google manda esperar o initialize antes de pedir anúncio, e ele só termina com a rede mais lenta: uma
+    // só podia gastar a espera toda e a abertura ficava sem anúncio. Passada a metade dela, pede com as que já subiram.
+    await Promise.race([initialize(), halfWait]);
     if (isLate()) return null;
     return new Promise<AppOpenAd | null>((resolve) => {
         preloader.load(
@@ -302,9 +308,10 @@ const runLaunchAppOpen = async (unitId: string, maxWaitMs: number, launch: Launc
             resolve(null);
         }, maxWaitMs);
     });
+    const halfWait = new Promise<void>((resolve) => setTimeout(resolve, maxWaitMs / 2));
     // A hora também é conferida: com a Activity pausada o Android suspende o timer.
     const isLate = () => gaveUp || isPastMaxWait(startedAt, Date.now(), maxWaitMs);
-    const ad = await Promise.race([loadLaunchAppOpen(unitId, isLate, launch), limit]);
+    const ad = await Promise.race([loadLaunchAppOpen(unitId, isLate, halfWait, launch), limit]);
     clearTimeout(timer);
     if (!ad) return giveUp();
     // A pessoa saiu durante a carga, ou o app já pôs um diálogo ou outra tela cheia na frente: fica para a próxima volta.

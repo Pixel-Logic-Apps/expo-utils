@@ -786,6 +786,8 @@ await Utils.prepare(setAppIsReady, appConfig, appStrings, {appOpenOnLaunch: true
   (`appopen_on_launch_max_wait_seconds`, padrão 4 s, teto 10 s). Sem anúncio para mostrar, o app abre na hora. O que carregar
   depois da espera não aparece por cima do app: fica guardado para a próxima volta. Por isso o layout só pode montar as telas
   com `appIsReady`, como o template e o `ExpoUtilsLayout` já fazem.
+- **Com mediação**, o pedido espera as redes subirem (o `initialize` do SDK), mas só até a metade da espera máxima (1.5.14):
+  passado isso, pede com as que já subiram, para uma rede lenta não deixar a abertura sem anúncio.
 - **Quando não aparece:** na 1ª abertura da vida do app, com UMP ou ATT ainda sem resposta, para premium, com
   `is_ads_enabled` desligado ou a trava da loja, bloqueado no `ad_blocklist` (`launch_appopen`, `launch`, `appopen` ou `*`),
   sem `adUnits.appOpen` e com o app aberto em segundo plano. No iPhone precisa da `react-native-google-mobile-ads` 17.3.0 ou
