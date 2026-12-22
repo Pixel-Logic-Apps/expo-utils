@@ -47,6 +47,7 @@ mock.module("expo-tracking-transparency", () => ({
 }));
 mock.module("react-native-fbsdk-next", () => ({Settings: {initializeSDK: stub(), setAppID: stub(), setAdvertiserIDCollectionEnabled: stub(), setAdvertiserTrackingEnabled: resolved()}}));
 mock.module("@react-native-firebase/messaging", () => ({
+    hasPermission: () => Promise.resolve(-1),
     getMessaging: () => ({}),
     requestPermission: resolved(1),
     onMessage: (_messaging: any, listener: (message: any) => void) => {
@@ -119,7 +120,7 @@ mock.module("react-native-google-mobile-ads", () => ({
 mock.module("expo-tiktok-ads-events", () => ({default: {}, TikTokStandardEvents: {}, TikTokWaitForConfig: {}}));
 mock.module("../utils/hot-updater", () => ({initHotUpdater: resolved()}));
 mock.module("../utils/config-integrity", () => ({reportConfigIntegrity: resolved()}));
-mock.module("../utils/AdPlacementTracker", () => ({setBlocklist: stub()}));
+mock.module("../utils/AdPlacementTracker", () => ({setBlocklist: stub(), getCurrentRoute: () => "unknown"}));
 mock.module("../utils/PremiumUtils", () => ({PremiumUtils: {getIsPremiumStatus: resolved(false)}}));
 mock.module("../utils/link-in-bio", () => ({trackLinkInBioInstall: resolved()}));
 mock.module("../utils/ad-revenue", () => ({initAdRevenue: stub()}));

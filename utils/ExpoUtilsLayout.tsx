@@ -7,6 +7,7 @@ import {setupAppOpenListener} from "./appopen-ads";
 import AskForReviewOverlay, {AskForReviewEvents} from "./ask-for-review";
 import PromotionalContent, {usePromotional} from "./modal-promotional-content";
 import {RetentionModalSlot} from "./retention-modal";
+import {setPushPromptDefaults, type PushPromptDefaults} from "./push-prompt";
 import type {AppStrings, OpenDialog} from "./types";
 import {useConfigVersion} from "./use-config-version";
 
@@ -33,6 +34,11 @@ type Props = {
     appDialogsAfterOpen?: boolean;
     /** App open ao abrir o app do zero, sobre o splash (padrão false). Ver PrepareOptions em utils/types.ts. */
     appOpenOnLaunch?: boolean;
+    /**
+     * O pedido de notificação deste app: formato, textos, cores, imagem (o mesmo do setPushPromptDefaults). O `push_prompt` do
+     * Remote Config vence, campo a campo.
+     */
+    pushPrompt?: PushPromptDefaults;
 };
 
 /**
@@ -60,6 +66,7 @@ export function ExpoUtilsLayout({
     dialogOrder,
     appDialogsAfterOpen,
     appOpenOnLaunch,
+    pushPrompt,
 }: Props) {
     const [appIsReady, setAppIsReady] = useState(false);
     const [showReviewOverlay, setShowReviewOverlay] = useState(false);
@@ -72,6 +79,7 @@ export function ExpoUtilsLayout({
     const onReadyRan = useRef(false);
 
     useEffect(() => {
+        if (pushPrompt) setPushPromptDefaults(pushPrompt);
         (async () => {
             try {
                 // Remote Config e versão na loja saem junto com a checagem de OTA; o prepare usa as duas já em voo.

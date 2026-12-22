@@ -74,6 +74,7 @@ mock.module("expo-tracking-transparency", () => ({
 }));
 mock.module("react-native-fbsdk-next", () => ({Settings: {initializeSDK: stub(), setAppID: stub(), setAdvertiserIDCollectionEnabled: stub(), setAdvertiserTrackingEnabled: resolved()}}));
 mock.module("@react-native-firebase/messaging", () => ({
+    hasPermission: () => Promise.resolve(-1),
     getMessaging: stub(),
     requestPermission: resolved(1),
     onMessage: stub(),
@@ -133,7 +134,7 @@ mock.module("../utils/hot-updater", () => ({
     },
 }));
 mock.module("../utils/config-integrity", () => ({reportConfigIntegrity: resolved()}));
-mock.module("../utils/AdPlacementTracker", () => ({setBlocklist: stub()}));
+mock.module("../utils/AdPlacementTracker", () => ({setBlocklist: stub(), getCurrentRoute: () => "unknown"}));
 mock.module("../utils/PremiumUtils", () => ({PremiumUtils: {getIsPremiumStatus: resolved(false)}}));
 mock.module("../utils/link-in-bio", () => ({trackLinkInBioInstall: resolved()}));
 mock.module("../utils/ad-revenue", () => ({initAdRevenue: stub()}));

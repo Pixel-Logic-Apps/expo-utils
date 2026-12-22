@@ -102,6 +102,24 @@ em SDK de terceiro, leia o fonte de verdade (os `Pods/` e AARs dos apps locais),
   **Nunca nomear parametro `topic` ou `message_id`**: o SDK envia e o GA4 some com eles (medido em 24/09/2026 —
   o log `FA-SVC` tinha os dois, o DebugView nao; colidem com os params do `notification_receive` do FCM). Por isso
   `fcm_topic` / `fcm_message_id`, o mesmo nome em `push_*` e `fcm_topic_*`.
+- **Pedido de notificacao (`push_prompt`, 1.5.16)**: `native` (o dialogo do sistema) ou um convite da lib antes dele.
+  Regras das opcoes em `utils/push-prompt-config.ts` (folha), motor em `utils/push-prompt.ts`, textos e cores em
+  `utils/push-prompt-view.ts`, desenho em `utils/push-prompt-modal.tsx` (slot montado pelo `AskForReviewOverlay`), leitura
+  e historico da permissao em `utils/push-status.ts`, eventos `push_prompt_*` em `utils/push-prompt-analytics.ts`.
+  **Nenhum anuncio espera pelo convite**: e ele que espera a vez (dialogos da abertura, splash, tela cheia da entrada,
+  promo, avaliacao, retencao), e ele vem depois do UMP e do ATT em qualquer `dialogOrder` (os dois seguram os anuncios).
+  No Android 13+ so o pedido diz se o sistema ainda pergunta: `never_ask_again` em menos de 1,5 s, sem recusa anotada
+  antes = a pergunta nem apareceu. No iPhone quem diz e a permissao lida antes do pedido, nunca o tempo: da para recusar
+  em menos de 1 s, e no iOS 27 o alerta nao tira o app de `active`. No iPhone o convite e uma camada na janela
+  (`FullWindowOverlay` do react-native-screens), nao um `Modal` (o iOS so apresenta um, e o promo ficaria sem abrir). Ela
+  fica por cima ate do anuncio de tela cheia: com um aberto, o convite se esconde (`isPushPromptCovered`). O
+  `dialog-text` e o Alert do RN (`showSystemAlert`), que tem janela propria e so a pessoa fecha. Botao nessa camada e o
+  `GlassButton detached`: fora de um view controller, o SwiftUI some com expo-modules-core antes do 58.2.0 e, com ele,
+  aparece mas o leitor de tela nao o enxerga (visto no iOS 27.2): quem responde pelo botao e uma View em volta. O que
+  ainda esta na frente dele sai do `screenFree()`; dialogo novo na abertura entra no `isOpeningDialogAhead`
+  (`utils/Utils.ts`). Os segundos do convite contam so com ele a vista (`pushPromptSeenMs`): nunca medir por
+  `Date.now() - shownAt`. Janela nova da lib que ocupe a tela avisa com `setOverlayOpen` (`utils/fullscreen-guard.ts`).
+  Testes: `tests/push-prompt*.test.ts` e a parte 9 do `tests/dialog-order.test.ts`.
 - **Topicos de assinatura (`utils/rc-status.ts`)**: UM topico de estado por aparelho (`{slug}-purchase-{status}`,
   mesmo valor do `rc_status`) + marcos que ACUMULAM e nunca saem (`-trial_started`, `-converted`). Ordem das
   regras: falha de cobranca > renovacao desligada (`unsubscribeDetectedAt`) > tipo do periodo; `billing_issue`

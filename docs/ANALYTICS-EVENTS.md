@@ -24,6 +24,7 @@ registrado no GA4 para aparecer nos relatórios. Fonte da verdade do código: `u
 | `user_id` | App User ID do RevenueCat (`$RCAnonymousID:<32 hex>`, 47 chars) | fase 1 da atribuição e a cada `customerInfo` novo. Vai em `setUserId` (256 chars) porque **não cabe** numa user property (36) |
 | `rc_status` | `free` · `trial` · `trial_cancelled` · `intro` · `active` · `cancelled` · `billing_issue` · `trial_expired` · `expired` · `refunded` (regras em `utils/rc-status.ts` e no README, "Tópicos FCM") | boot e a cada mudança de `customerInfo` — **registrar (escopo usuário)** |
 | `att_status` | `granted` · `denied` · `undetermined` · `restricted` · `na` (Android) · `error` | depois do prompt do ATT (ou no limite de 20s da cadeia) e de novo quando uma nova tentativa muda o resultado — **registrar (escopo usuário)** |
+| `push_status` | `granted` (ligadas) · `can_ask` (desligadas, e o sistema ainda pergunta) · `blocked` (só a pessoa liga, nos ajustes) | na resposta a um pedido e quando a lib lê uma situação diferente da última (1.5.16+) — **registrar (escopo usuário)** |
 
 Geo (país/estado/cidade), idioma, versão do app, modelo e SO **já são dimensões nativas do GA4** —
 não há user property para eles.
@@ -139,6 +140,29 @@ Conversão por formato = `retention_purchase` ÷ `retention_impression` por `sty
 Registrar: `style`, `action`, `type`, `tutorial`, `opens_store`, `target`, `repeat`. O prompt **nativo** da loja não devolve resultado (nem se
 apareceu) — o funil mede até o pedido. Conversão por layout = `action=rate` ÷ `review_prompt_show`
 por `style`; é o evento-meta para A/B do `review_style` no Remote Config.
+
+## Pedido de notificação (`push_prompt` / `askForPushPermission`)
+
+Desde a 1.5.16 (`utils/push-prompt-analytics.ts`). Nada sai na pré-visualização (`showPushPromptPreview`).
+
+Em todos: `type` (`native`·`notification`·`bottomsheet`·`fullscreen`·`dialog`·`dialog-text`; `app` = botão que o próprio app
+desenha, `enablePushNotifications`), `origin` (`open` = ao abrir do zero·`entry` = na volta ao app·`app` = o app chamou),
+`placement` (o nome que o app deu ao lugar), `state` (`can_ask` = o sistema ainda pergunta·`blocked` = só nos ajustes),
+`screen` (a rota do `RouteTracker`; ausente sem ele), `since_open_s` (segundos desde que o app abriu do zero),
+`since_entry_s` (desde que abriu ou voltou), `open_count` (aberturas do zero neste aparelho desde a 1.5.16).
+
+| Evento | Parâmetros próprios | Quando |
+|--------|---------------------|--------|
+| `push_prompt_show` | `show_count` (quantas vezes o convite já apareceu neste aparelho, com esta), `not_now` (tem o "Agora não"), `not_now_hide_ms`, `not_now_delay_ms` | o convite apareceu (1x por convite, mesmo com a tela refeita) |
+| `push_prompt_action` | `action` (`accept`·`not_now`·`auto_hide` = fechou sozinho·`dismiss` = fechou de outro jeito), `source` (`button`·`body` = o próprio aviso·`close` = o X·`backdrop` = tocou fora·`back` = Voltar·`swipe` = arrastou·`timer`·`app` = `hidePushPrompt`), `time_ms` (tempo à vista: não conta com um anúncio por cima nem fora do app), `not_now_visible` (o "Agora não" ainda não tinha sumido), `show_count`, `not_now` | a pessoa saiu do convite, 1x por convite. No `type: app`, o toque no botão do app (só `action` e `source`) |
+| `push_prompt_result` | `result` (`granted`·`denied`·`blocked` = foi aos ajustes e voltou sem ligar), `via` (`dialog` = o diálogo do sistema·`settings`), `time_ms` (da pergunta até a resposta), `show_count`, `not_now` | a resposta ao sistema, também no `native` (só quando a pergunta apareceu) |
+
+User property `push_status`: `granted` · `can_ask` · `blocked`, conferida a cada abertura e a cada mudança. Quem é a pessoa vai em todo evento: o
+`user_id` (App User ID do RevenueCat) ou, sem RevenueCat, o código anônimo do próprio Analytics.
+
+Registrar: `type`, `origin`, `action`, `source`, `result`, `via`, `state`, `screen` e, como métrica, `time_ms` e `show_count`;
+`push_status` (escopo usuário). Conversão por formato = `push_prompt_result` com `result=granted` ÷ `push_prompt_show`, por
+`type`; é o evento-meta para A/B do `push_prompt` no Remote Config. "Agora não" = `push_prompt_action` com `action=not_now`.
 
 ## Promo e cross-promo
 

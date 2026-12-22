@@ -51,6 +51,13 @@ Tela custom (priming / explicação) **antes** do diálogo do sistema é permiti
 
 Falhar em **um** dos dois já é rejeição — a carta acima cita os dois separadamente.
 
+### O convite da lib (`push_prompt`, expo-utils 1.5.16+)
+
+Todo `type` diferente de `native` é uma tela antes do pedido, então vale a regra acima **no iPhone**. O botão padrão já é
+"Continuar"; confira os textos do Remote Config (`button_text`, `texts`). O "Agora não", o fechar por fora e o fechar sozinho
+vêm ligados: para o iPhone, condição com `not_now_enabled: false`, `dismissible: false`, `auto_hide_seconds: 0`, ou `type:
+native`. Depois da recusa no sistema, o convite para abrir os ajustes não é pre-prompt.
+
 ### O jeito seguro (default): não faça pre-prompt
 
 Chame a permissão **direto** no gesto do usuário. Sem tela intermediária não há o que a Apple

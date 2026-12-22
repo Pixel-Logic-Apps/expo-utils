@@ -11,7 +11,7 @@ let os: "android" | "ios" = "android";
 let storeOpens = true; // Utils.openReviewURL (iOS)
 let linkingFails = false; // Linking.openURL (Android)
 
-mock.module("react", () => ({default: {useState: () => [false, () => {}]}, useContext: () => null, useEffect: () => {}, useRef: (v: any) => ({current: v})}));
+mock.module("react", () => ({default: {useState: () => [false, () => {}]}, useContext: () => null, useEffect: () => {}, useId: () => "id", useRef: (v: any) => ({current: v})}));
 mock.module("react-native", () => ({
     View: "View",
     Text: "Text",
@@ -64,6 +64,7 @@ mock.module("../utils/review-tutorial", () => ({ReviewTutorial: "ReviewTutorial"
 mock.module("../utils/squircle", () => ({SquircleCorners: "SquircleCorners", SquircleFill: "SquircleFill"}));
 mock.module("../utils/retention-modal", () => ({RetentionModalSlot: () => null}));
 mock.module("../utils/native-alert-slot", () => ({NativeAlertSlot: () => null}));
+mock.module("../utils/push-prompt-modal", () => ({PushPromptSlot: () => null}));
 mock.module("../utils/glass-button", () => ({GLASS_SECONDARY: "#000", GlassButton: "GlassButton"}));
 
 const review = await import("../utils/ask-for-review");

@@ -41,6 +41,51 @@ export const isAppOpenHeld = (now = Date.now()): boolean => {
     return isWithin(closedAt, now, QUIET_MS);
 };
 
+/** Uma tela cheia (anúncio, compra) está aberta agora, sem contar os 10 s depois dela. */
+export const isFullscreenOpen = (now = Date.now()): boolean => {
+    for (const hold of holds) if (isWithin(hold.since, now, HOLD_LIMIT_MS)) return true;
+    return false;
+};
+
+const pendingAds = new Set<object>();
+
+/** Uso interno (LoadAdsManager): um intersticial ou rewarded foi pedido. Devolve a função do fim: fechou, falhou ou não veio. */
+export const beginFullscreenAd = (): (() => void) => {
+    const ad = {};
+    pendingAds.add(ad);
+    return () => {
+        pendingAds.delete(ad);
+    };
+};
+
+/** Um intersticial ou rewarded da lib foi pedido e ainda não terminou: pode abrir a qualquer momento. */
+export const isFullscreenAdPending = (): boolean => pendingAds.size > 0;
+
+const openOverlays = new Set<string>();
+
+/** Uso interno: uma janela da lib (promo, avaliação) abriu ou fechou. */
+export const setOverlayOpen = (name: string, open: boolean): void => {
+    if (open) openOverlays.add(name);
+    else openOverlays.delete(name);
+};
+
+/** Há uma janela da lib na tela. O convite das notificações espera a vez dele (utils/push-prompt.ts). */
+export const isOverlayOpen = (): boolean => openOverlays.size > 0;
+
+let ownTasks = 0;
+
+/** Uma tarefa que o próprio app abriu e que o tira da frente (compra, pedido de permissão). Devolve a função do fim dela. */
+export const beginOwnTask = (): (() => void) => {
+    let done = false;
+    ownTasks += 1;
+    return () => {
+        if (!done) ownTasks -= 1;
+        done = true;
+    };
+};
+
+export const isOwnTaskRunning = (): boolean => ownTasks > 0;
+
 let lastAdClosedAt = 0;
 
 /** Uso interno: um anúncio de tela cheia da lib fechou. */
@@ -66,9 +111,11 @@ export const lastFullscreenAdClosedAt = (): number => lastAdClosedAt;
  */
 export const withoutAppOpen = async <T>(fn: () => Promise<T>): Promise<T> => {
     const release = holdAppOpen();
+    const endTask = beginOwnTask();
     try {
         return await fn();
     } finally {
+        endTask();
         release();
     }
 };

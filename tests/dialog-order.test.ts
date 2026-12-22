@@ -52,6 +52,8 @@ const listeners = new Set<(next: string) => void>();
 // Tempo simulado (ms) e o registro da abertura.
 let clock = 0;
 let trace: string[] = [];
+// O registro do pedido de notificação (push_prompt_result) fica fora do trace: as sequências gravadas são de antes dele.
+let promptResults: any[] = [];
 const log = (entry: string) => {
     trace.push(`${clock / 1000}s ${entry}`);
 };
@@ -119,6 +121,7 @@ const advance = async (ms: number, step = 500) => {
 
 mock.module("react-native", () => ({
     Alert: {alert: () => log("alerta")},
+    Image: {prefetch: resolved()},
     StatusBar: {setHidden: stub()},
     AppState: {
         get currentState() {
@@ -184,6 +187,7 @@ mock.module("expo-tracking-transparency", () => ({
     },
 }));
 mock.module("@react-native-firebase/messaging", () => ({
+    hasPermission: () => Promise.resolve(state.push),
     getMessaging: stub(),
     requestPermission: () => {
         log("push:pede");
@@ -294,6 +298,7 @@ mock.module("../utils/analytics", () => ({
         if (name === "consent_flow") {
             log(`consent_flow ${params.ump}|${params.att}|${params.push} ${params.att_attempts}/${params.push_attempts}`);
         } else if (name === "expo_utils_warn") log(`aviso ${String(params?.message).slice(0, 48)}`);
+        else if (name === "push_prompt_result") promptResults.push(params);
     },
     setUtilsUserProperty: (name: string, value: string) => {
         if (name === "att_status") log(`att_status=${value}`);
@@ -349,6 +354,8 @@ mock.module("../utils/i18n", () => ({getLocalizedMessages: () => ({})}));
 mock.module("../utils/hot-updater", () => ({initHotUpdater: resolved()}));
 mock.module("../utils/config-integrity", () => ({reportConfigIntegrity: resolved()}));
 mock.module("../utils/AdPlacementTracker", () => ({
+    getCurrentRoute: () => "unknown",
+    onRouteChange: () => () => {},
     setBlocklist: stub(),
     generatePlacementId: (type: string) => `home_${type}`,
     isAdTypeBlocked: () => false,
@@ -357,9 +364,13 @@ mock.module("../utils/AdPlacementTracker", () => ({
 mock.module("../utils/link-in-bio", () => ({trackLinkInBioInstall: resolved()}));
 mock.module("../utils/ad-revenue", () => ({initAdRevenue: stub(), logAdRevenue: stub()}));
 mock.module("@react-native-firebase/analytics", () => ({getAnalytics: () => null, logEvent: resolved()}));
-// appopen-ads e LoadAdsManager (seção 7) importam "./Utils": aqui, a instância da abertura em teste (o load() importa uma nova
-// a cada abertura, com o caminho diferente, e essa não passa por este mock).
+// appopen-ads, LoadAdsManager (seção 7) e push-prompt (seção 9) importam "./Utils": aqui, a instância da abertura em teste (o
+// load() importa uma nova a cada abertura, com o caminho diferente, e essa não passa por este mock).
 mock.module("../utils/Utils", () => ({
+    default: {requestPushPermission: (placement?: string) => current.default.requestPushPermission(placement)},
+    askPushFromPrompt: () => current.askPushFromPrompt(),
+    isOpeningDialogAhead: () => current.isOpeningDialogAhead(),
+    whenOpeningPushAnswered: () => current.whenOpeningPushAnswered(),
     expoUtilsLog: (...args: any[]) => current.expoUtilsLog(...args),
     expoUtilsWarn: (...args: any[]) => current.expoUtilsWarn(...args),
     hasFormAfterOthers: () => current.hasFormAfterOthers(),
@@ -373,7 +384,7 @@ mock.module("../utils/Utils", () => ({
 }));
 mock.module("../utils/push-analytics", () => ({logPushOpened: stub(), logPushReceived: stub()}));
 mock.module("../utils/rc-status", () => ({getRevenueCatStatus: stub(), syncRcStatus: resolved()}));
-mock.module("../utils/retention-events", () => ({showRetentionPreview: stub()}));
+mock.module("../utils/retention-events", () => ({showRetentionPreview: stub(), RetentionEvents: {isVisible: () => false}}));
 
 (globalThis as any).__DEV__ = false;
 (globalThis as any).disableExpoUtilsWarnings = true;
@@ -392,8 +403,15 @@ const appConfig = {
 const appStrings = {rckey: "appl_chave"} as any;
 
 let serial = 0;
+let promptConfig: typeof import("../utils/push-prompt-config");
+let prompt: typeof import("../utils/push-prompt");
 const load = async () => {
-    current = await import(`../utils/Utils.ts?ordem=${++serial}`);
+    // A vez do convite das notificações é uma por abertura: cada abertura ganha a sua.
+    const fresh = await import(`../utils/push-prompt-config.ts?ordem=${++serial}`);
+    mock.module("../utils/push-prompt-config", () => ({...fresh}));
+    promptConfig = fresh;
+    current = await import(`../utils/Utils.ts?ordem=${serial}`);
+    prompt = await import(`../utils/push-prompt.ts?ordem=${serial}`);
     return current;
 };
 
@@ -420,6 +438,12 @@ const open = async (options?: any, {ready = true, beforeReady}: {ready?: boolean
     await flush();
     return m;
 };
+
+/**
+ * Android: a leitura da permissão junto do pedido, que a a5dd560 não tinha (diz se o sistema chegou a perguntar, para o
+ * Analytics). O pedido não espera por ela, e nada aparece.
+ */
+const LEITURA = (second: number) => `${second}s push:le`;
 
 // Pedido de permissão da 1ª tela (a localização da Início) pela trava da lib.
 const askLocation = (m: any) => {
@@ -481,6 +505,7 @@ const reset = () => {
     });
     clock = 0;
     trace = [];
+    promptResults = [];
     onScreen.length = 0;
     mostOnScreen = 0;
     pendingAnswers.clear();
@@ -608,7 +633,7 @@ describe("ordem padrão, sem appDialogsAfterOpen: a mesma sequência da a5dd560"
         golden([
             "0s premium", "0s anuncio:liberado", "0s ump:consulta", "0s ump:formulario", "0s anuncios:initialize",
             "0s att_status=na", "0s fb:init", "0s fb:tracking=true", "0s push:le", "0s consentimento:fim",
-            "0s atribuicao:fase2 att=na", "0s push:pede", "0s push:aparece", "2s push:responde=granted",
+            "0s atribuicao:fase2 att=na", "0s push:pede", "0s push:aparece", LEITURA(0), "2s push:responde=granted",
             "2s consent_flow not_required|na|granted 0/1", "2s cadeia:fim",
         ]);
     });
@@ -623,7 +648,7 @@ describe("ordem padrão, sem appDialogsAfterOpen: a mesma sequência da a5dd560"
             "0s premium", "0s anuncio:liberado", "0s ump:consulta", "0s ump:formulario", "0s ump:aparece",
             "4s ump:responde=aceita", "4s anuncios:initialize", "4s att_status=na", "4s fb:init", "4s fb:tracking=true",
             "4s push:le", "4s consentimento:fim", "4s atribuicao:fase2 att=na", "4s push:pede", "4s push:aparece",
-            "6s push:responde=granted", "6s consent_flow obtained|na|granted 0/1", "6s cadeia:fim",
+            LEITURA(4), "6s push:responde=granted", "6s consent_flow obtained|na|granted 0/1", "6s cadeia:fim",
         ]);
     });
 
@@ -1470,10 +1495,12 @@ describe("appDialogsAfterOpen", () => {
         expect(only("push:", "consent_flow", "cadeia:fim")).toEqual([
             "0s push:le",
             "0s push:pede",
+            LEITURA(0),
             "0s consent_flow not_required|na|never_ask_again 0/1",
             "0s cadeia:fim",
             "1s push:le",
             "1s push:pede",
+            LEITURA(1),
         ]);
         expect(mostOnScreen).toBe(1);
     });
@@ -2582,7 +2609,7 @@ describe("SEMPRE ATT → notificação → formulário → localização (revis�
 const appStringsAds = {rckey: "appl_chave", adUnits: {appOpen: "ca-app-open", interstitial: "ca-intersticial"}} as any;
 
 // Abre como o ExpoUtilsLayout (prepare, setupAppOpenListener e o handleReady do 1º frame), com as duas pré-cargas ligadas.
-const openWithAds = async (options?: any, {ready = true}: {ready?: boolean} = {}) => {
+const openWithAds = async (options?: any, {ready = true, beforeReady}: {ready?: boolean; beforeReady?: (m: any) => void} = {}) => {
     state.rcUtils = {appopen_preload_enabled: true, interstitial_preload_enabled: true, ...state.rcUtils};
     state.logInitDone = true;
     const m = await load();
@@ -2598,6 +2625,7 @@ const openWithAds = async (options?: any, {ready = true}: {ready?: boolean} = {}
     await Utils.prepare(() => {}, appConfig, appStringsAds, options);
     m.whenConsentFlowDone().then(() => log("consentimento:fim"));
     setupAppOpenListener();
+    beforeReady?.(m);
     if (ready) Utils.handleReady();
     await flush();
     return m;
@@ -2899,5 +2927,366 @@ describe("pré-carga do 1º app open com o formulário depois de outro diálogo 
                 "layout sem handleReady",
             ].map((name) => at120(name).length),
         ).toEqual([1, 1, 1, 1]);
+    });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// 9. O convite das notificações (push_prompt no Remote Config) no lugar do diálogo do sistema
+// ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+describe("push_prompt: o convite no lugar do diálogo do sistema", () => {
+    /**
+     * O AskForReviewOverlay montado: há onde desenhar. O convite (o motor de verdade) entra no trace quando aparece, com o que
+     * estiver na tela, e a pessoa toca em "Agora não" depois de `closesIn` (negativo: ele fica aberto).
+     */
+    const withPrompt = (config: any, {closesIn = 2000, hosted = true}: {closesIn?: number; hosted?: boolean} = {}) => {
+        state.rcUtils = {push_prompt: config};
+        return () => {
+            const motor = prompt;
+            motor.subscribePushPrompt(() => {
+                const request = motor.pushPromptFor("slot");
+                if (!request || request.shownAt) return;
+                log(["convite:abre", ...onScreen].join(" por cima de "));
+                motor.pushPromptShown(request);
+                if (closesIn < 0) return;
+                setTimeout(() => {
+                    log("convite:fecha");
+                    motor.leavePushPrompt(request, "not_now");
+                    motor.pushPromptGone(request);
+                }, closesIn);
+            });
+            if (hosted) motor.addPushPromptHost("slot");
+        };
+    };
+    /** Em passos de 50 ms: o convite ainda espera o splash sumir (0,6 s). */
+    const play = (ms: number) => advance(ms, 50);
+    /** As linhas do trace, com a hora em segundos inteiros. */
+    const at = (...patterns: string[]) => only(...patterns).map((line) => line.replace(/^(\d+)\.\d+s/, "$1s"));
+    const steps = () => at(":aparece", ":responde", "convite", "app:localizacao", "consent_flow", "cadeia:fim");
+
+    test("iPhone, ordem padrão: ATT, depois o convite; o sistema não pergunta e a cadeia não espera", async () => {
+        autoAnswer = {att: [2000, "granted"]};
+        await open(undefined, {beforeReady: withPrompt({type: "bottomsheet"})});
+        await play(8000);
+        expect(steps()).toEqual(["0s att:aparece", "2s att:responde=granted", "2s consent_flow not_required|granted|skipped 1/0", "2s cadeia:fim", "2s convite:abre", "4s convite:fecha"]);
+        expect(only("push:pede")).toEqual([]);
+    });
+
+    test("Android: a vez dele chega sem esperar nada", async () => {
+        state.os = "android";
+        await open(undefined, {beforeReady: withPrompt({type: "dialog"})});
+        await play(4000);
+        expect(steps()).toEqual(["0s consent_flow not_required|na|skipped 0/0", "0s cadeia:fim", "0s convite:abre", "2s convite:fecha"]);
+    });
+
+    test("Europa: o convite só depois do formulário respondido", async () => {
+        state.os = "android";
+        state.region = "EU";
+        autoAnswer = {ump: [30000, "aceita"]};
+        await open(undefined, {beforeReady: withPrompt({type: "bottomsheet"})});
+        await play(40000);
+        expect(at("ump:responde", "convite:abre")).toEqual(["30s ump:responde=aceita", "30s convite:abre"]);
+    });
+
+    test("iPhone, ATT na tela 40 s: o convite não abre por cima dele", async () => {
+        autoAnswer = {att: [40000, "granted"]};
+        await open(undefined, {beforeReady: withPrompt({type: "bottomsheet"})});
+        await play(50000);
+        expect(at("att:responde", "convite:abre")).toEqual(["40s att:responde=granted", "40s convite:abre"]);
+    });
+
+    test("ATT na tela 45 s e o formulário depois dele: o convite só depois dos dois", async () => {
+        for (const dialogOrder of [["att", "ump", "push"], ["att", "push", "ump"]]) {
+            for (const alerts of ["ios26", "ios27"] as const) {
+                reset();
+                state.region = "EU";
+                state.alerts = alerts;
+                autoAnswer = {att: [45000, "granted"], ump: [15000, "aceita"]};
+                const mounted = withPrompt({type: "bottomsheet"});
+                await open({dialogOrder}, {beforeReady: () => {
+                    mounted();
+                    // O que o app pediu para esperar só começa a contar depois deles.
+                    prompt.setPushPromptDefaults({waitFor: async () => log("app:waitFor")});
+                }});
+                await play(80000);
+                expect(at(":responde", "app:waitFor", "convite")).toEqual(["45s att:responde=granted", "60s ump:responde=aceita", "60s app:waitFor", "60s convite:abre", "62s convite:fecha"]);
+            }
+        }
+    });
+
+    test("o app chama o convite antes de a abertura começar: ele espera a cadeia, que ainda não mostrou nada", async () => {
+        autoAnswer = {att: [3000, "granted"]};
+        const m = await open(undefined, {ready: false, beforeReady: withPrompt({type: "bottomsheet", show_on: "manual"}, {closesIn: -1})});
+        void prompt.askForPushPermission({placement: "onboarding"});
+        await play(5000);
+        expect(only("convite")).toEqual([]);
+        void m.default.requestTrackingWhenActive(appConfig, appStrings, true);
+        await play(10000);
+        expect(at("att:aparece", "att:responde", "convite")).toEqual(["5s att:aparece", "8s att:responde=granted", "8s convite:abre"]);
+    });
+
+    test("o app chama o convite no meio da abertura: ele espera o formulário e o ATT, também os que ainda vão sair", async () => {
+        const last = {dialogOrder: ["att", "push", "ump"]};
+        const cases: [string, "ios" | "android", "BR" | "EU", any, number, number, string][] = [
+            ["Brasil, antes de a consulta responder", "ios", "BR", undefined, 1000, 300, "att"],
+            ["Brasil, com o ATT na tela", "ios", "BR", undefined, 1000, 1500, "att"],
+            ["Brasil, formulário por último", "ios", "BR", last, 1000, 1, "att"],
+            ["Europa, com o ATT na tela e o formulário depois", "ios", "EU", last, 0, 1000, "ump"],
+            ["Europa, com o formulário na tela e o ATT depois", "ios", "EU", undefined, 0, 1000, "att"],
+            ["Europa, antes de a consulta responder", "android", "EU", last, 2000, 100, "ump"],
+            ["Europa, antes de a consulta responder, formulário primeiro", "android", "EU", undefined, 2000, 100, "ump"],
+        ];
+        for (const [name, os, region, options, infoMs, callAt, after] of cases) {
+            for (const alerts of os === "ios" ? (["ios26", "ios27"] as const) : (["ios27"] as const)) {
+                reset();
+                Object.assign(state, {os, region, infoMs, alerts});
+                autoAnswer = {att: [3000, "granted"], ump: [15000, "aceita"]};
+                await open(options, {beforeReady: withPrompt({type: "bottomsheet", show_on: "manual"}, {closesIn: -1})});
+                setTimeout(() => void prompt.askForPushPermission({placement: "onboarding"}), callAt);
+                await play(40000);
+                const [answered, opened] = only(":responde", "convite").slice(-2);
+                const seconds = (line: string) => parseFloat(line);
+                expect({name, alerts, answered: answered.split(" ")[1].split(":")[0], opened: opened.replace(/^\S+ /, ""), soon: seconds(opened) - seconds(answered) < 0.5}).toEqual({name, alerts, answered: after, opened: "convite:abre", soon: true});
+                expect(only("convite").length).toBe(1);
+            }
+        }
+    });
+
+    test("ATT que o iOS descartou: o convite não espera por ele; na volta ao app, o ATT vem antes", async () => {
+        state.attDiscard = 1;
+        autoAnswer = {att: [3000, "granted"]};
+        await open(undefined, {beforeReady: withPrompt({type: "bottomsheet"})});
+        await play(30000);
+        expect(at("att:descartado", "att:aparece", "convite")).toEqual(["0s att:descartado", "20s convite:abre", "22s convite:fecha"]);
+        await setAppState("background");
+        await play(5000);
+        await setAppState("active");
+        await play(10000);
+        expect(at("att:aparece", "att:responde", "convite").slice(2)).toEqual(["35s att:aparece", "38s att:responde=granted", "38s convite:abre", "40s convite:fecha"]);
+    });
+
+    test("appDialogsAfterOpen: a localização do app espera o convite fechar", async () => {
+        autoAnswer = {att: [2000, "granted"], location: [1000, "granted"]};
+        const mounted = withPrompt({type: "bottomsheet"}, {closesIn: 5000});
+        await open({appDialogsAfterOpen: true}, {beforeReady: (m) => {
+            mounted();
+            askLocation(m);
+        }});
+        await play(12000);
+        expect(at("convite", "location:aparece")).toEqual(["2s convite:abre", "7s convite:fecha", "7s location:aparece"]);
+    });
+
+    test("convite que a pessoa deixa aberto: a localização do app sai no limite de segurança (3 min)", async () => {
+        state.os = "android";
+        autoAnswer = {location: [1000, "granted"]};
+        const mounted = withPrompt({type: "bottomsheet"}, {closesIn: -1});
+        await open({appDialogsAfterOpen: true}, {beforeReady: (m) => {
+            mounted();
+            askLocation(m);
+        }});
+        await advance(190000, 1000);
+        expect(only("location:aparece")).toEqual(["180s location:aparece"]);
+    });
+
+    test("notificação antes do ATT ou do formulário na ordem: o convite vem depois deles do mesmo jeito", async () => {
+        autoAnswer = {att: [1000, "granted"]};
+        await open({dialogOrder: ["push", "att", "ump"]}, {beforeReady: withPrompt({type: "bottomsheet"}, {closesIn: 6000})});
+        await play(12000);
+        expect(at("convite", "att:aparece", "att:responde")).toEqual(["0s att:aparece", "1s att:responde=granted", "1s convite:abre", "7s convite:fecha"]);
+        reset();
+        state.os = "android";
+        state.region = "EU";
+        autoAnswer = {ump: [1000, "aceita"]};
+        await open({dialogOrder: ["att", "push", "ump"]}, {beforeReady: withPrompt({type: "fullscreen"}, {closesIn: 6000})});
+        await play(12000);
+        expect(at("convite", "ump:")).toEqual(["0s ump:consulta", "0s ump:formulario", "0s ump:aparece", "1s ump:responde=aceita", "1s convite:abre", "7s convite:fecha"]);
+    });
+
+    test("convite deixado aberto: os anúncios carregam na mesma hora que sem ele, em qualquer ordem", async () => {
+        const ads = async (region: string, dialogOrder: string[] | undefined, config: any) => {
+            reset();
+            state.os = "android";
+            state.region = region;
+            state.rcUtils = {ads_wait_consent_enabled: true, push_prompt: config};
+            // A permissão já ligada: no `native`, o sistema não pergunta nada, e é essa a hora a igualar.
+            state.androidPush = config.type === "native";
+            autoAnswer = {ump: [3000, "aceita"]};
+            const m = await openWithAds(dialogOrder && {dialogOrder}, {beforeReady: withPrompt(config, {closesIn: -1})});
+            await advance(400_000, 1000);
+            expect(m.default).toBeDefined();
+            expect(only("convite:abre").length).toBe(config.type === "native" ? 0 : 1);
+            return only("anuncios:", "appopen:", "intersticial:");
+        };
+        for (const region of ["BR", "EU"]) {
+            for (const order of [undefined, ["att", "push", "ump"], ["push", "att", "ump"]]) {
+                const without = await ads(region, order, {type: "native"});
+                expect(without.length).toBeGreaterThan(3);
+                expect(await ads(region, order, {type: "bottomsheet"})).toEqual(without);
+            }
+        }
+    });
+
+    test("native, ou sem onde desenhar: o diálogo do sistema, na mesma hora de sempre", async () => {
+        const sequence = async (beforeReady?: (m: any) => void) => {
+            autoAnswer = {att: [2000, "granted"], push: [2000, "granted"]};
+            await open(undefined, {beforeReady});
+            await advance(8000);
+            return trace;
+        };
+        const before = await sequence();
+        reset();
+        expect(await sequence(withPrompt({type: "native"}))).toEqual(before);
+        reset();
+        expect(await sequence(withPrompt({type: "bottomsheet"}, {hosted: false}))).toEqual(before);
+    });
+
+    test("native: a entrada só termina com a resposta ao diálogo do sistema, também depois do limite da cadeia", async () => {
+        for (const [os, seconds] of [["android", 30], ["ios", 32]] as const) {
+            reset();
+            state.os = os;
+            autoAnswer = {att: [2000, "granted"], push: [30000, "denied"]};
+            await open(undefined, {beforeReady: (m) => {
+                void m.whenOpeningPushAnswered().then((asked: boolean) => log(`entrada:fim perguntou=${asked}`));
+            }});
+            await advance(40000);
+            expect(only("push:responde", "entrada:fim")).toEqual([`${seconds}s push:responde=denied`, `${seconds}s entrada:fim perguntou=true`]);
+        }
+        // Já ligada, recusada de vez, ou ninguém pede: com o fim da cadeia.
+        for (const quiet of ["ligada", "recusada", "ninguém"]) {
+            reset();
+            state.os = "android";
+            state.androidPush = quiet === "ligada";
+            state.androidPushBlocked = quiet === "recusada";
+            await open({pushDialogOnOpen: quiet !== "ninguém"}, {beforeReady: (m) => {
+                void m.whenOpeningPushAnswered().then((asked: boolean) => log(`entrada:fim perguntou=${asked}`));
+            }});
+            await advance(3000);
+            expect(only("entrada:fim")).toEqual(["0s entrada:fim perguntou=false"]);
+        }
+    });
+
+    test("o Remote Config chega com a abertura andando: antes da vez da notificação vira convite; com a pergunta na tela, não", async () => {
+        const arrives = () => ((globalThis as any).remoteConfigUtils = {push_prompt: {type: "bottomsheet"}});
+        autoAnswer = {att: [3000, "granted"], push: [3000, "denied"]};
+        await open(undefined, {beforeReady: withPrompt({type: "native"})});
+        await play(1000);
+        arrives();
+        await play(9000);
+        expect(at("push:pede", "convite:abre")).toEqual(["3s convite:abre"]);
+        // Com a pergunta na tela, também depois do limite da trava (iOS 27: o alerta não tira o app de `active`).
+        for (const [arrivesAt, answeredAt] of [[30, 90], [70, 90], [30, 200]]) {
+            reset();
+            autoAnswer = {att: [3000, "granted"], push: [answeredAt * 1000 - 3000, "denied"]};
+            await open(undefined, {beforeReady: withPrompt({type: "native"})});
+            await play(arrivesAt * 1000);
+            arrives();
+            await play((answeredAt - arrivesAt + 30) * 1000);
+            expect(at("push:responde", "convite")).toEqual([`${answeredAt}s push:responde=denied`]);
+        }
+        reset();
+        autoAnswer = {att: [3000, "granted"], push: [3000, "denied"]};
+        await open(undefined, {beforeReady: (m) => {
+            promptConfig.setPushPromptHosted(true);
+            void m.whenOpeningPushAnswered().then((asked: boolean) => log(`entrada:fim perguntou=${asked}`));
+        }});
+        await advance(4000);
+        arrives();
+        await advance(9000);
+        expect(only("push:aparece", "push:responde", "entrada:fim")).toEqual(["3s push:aparece", "6s push:responde=denied", "6s entrada:fim perguntou=true"]);
+    });
+
+    test("o app pede o convite com a pergunta de notificação da abertura na tela: ele espera a resposta a ela", async () => {
+        for (const [os, seconds] of [["android", 40], ["ios", 43]] as const) {
+            reset();
+            state.os = os;
+            autoAnswer = {att: [3000, "granted"], push: [40000, "denied"]};
+            await open(undefined, {beforeReady: withPrompt({type: "native"}, {closesIn: -1})});
+            setTimeout(() => void prompt.askForPushPermission({type: "bottomsheet"}), 1000);
+            await play(60000);
+            expect(at("push:responde", "convite")).toEqual([`${seconds}s push:responde=denied`, `${seconds}s convite:abre`]);
+        }
+    });
+
+    test("prepare com false e a cadeia chamada à mão com true: o parâmetro da chamada vale", async () => {
+        for (const type of ["native", "bottomsheet"]) {
+            reset();
+            state.os = "android";
+            autoAnswer = {push: [1000, "granted"]};
+            const m = await open({pushDialogOnOpen: false}, {ready: false, beforeReady: withPrompt({type})});
+            void m.default.requestTrackingWhenActive(appConfig, appStrings, true);
+            await play(3000);
+            expect(at("push:aparece", "convite:abre")).toEqual([type === "native" ? "0s push:aparece" : "0s convite:abre"]);
+        }
+    });
+
+    test("manual: ninguém pede na abertura, e a localização do app não espera", async () => {
+        for (const type of ["native", "bottomsheet"]) {
+            reset();
+            state.os = "android";
+            autoAnswer = {location: [1000, "granted"]};
+            const mounted = withPrompt({type, show_on: "manual"});
+            await open({appDialogsAfterOpen: true}, {beforeReady: (m) => {
+                mounted();
+                askLocation(m);
+            }});
+            await advance(5000);
+            expect(only("push:pede", "convite")).toEqual([]);
+            expect(only("location:aparece")).toEqual(["0s location:aparece"]);
+        }
+    });
+
+    test("pushDialogOnOpen false: o convite só abre se o show_on disser", async () => {
+        const opened = async (config: any) => {
+            reset();
+            state.os = "android";
+            await open({pushDialogOnOpen: false}, {beforeReady: withPrompt(config)});
+            await play(5000);
+            return at("convite:abre", "push:pede");
+        };
+        expect(await opened({type: "bottomsheet"})).toEqual([]);
+        expect(await opened({type: "bottomsheet", show_on: "entry"})).toEqual(["0s convite:abre"]);
+    });
+
+    test("o botão do convite: o diálogo do sistema na trava, e a resposta entra no consent_flow", async () => {
+        state.os = "android";
+        autoAnswer = {push: [2000, "granted"]};
+        const m = await open(undefined, {beforeReady: withPrompt({type: "bottomsheet"})});
+        await advance(3000);
+        const answer = m.askPushFromPrompt();
+        await advance(3000);
+        expect(await answer).toEqual({granted: true, asked: true, ms: expect.any(Number)});
+        expect(only("push:aparece", "consent_flow").length).toBe(3); // o da abertura (sem a notificação) e o da resposta
+        expect(only("consent_flow").at(-1)).toContain("|granted 0/1");
+        expect(promptResults).toEqual([]); // quem registra é o convite
+    });
+
+    test("diálogo do sistema direto: a resposta vai para o Analytics, na abertura e a pedido do app", async () => {
+        state.os = "android";
+        autoAnswer = {push: [2000, "denied"]};
+        const m = await open({pushDialogOnOpen: false});
+        await advance(1000);
+        m.default.requestPushPermission("onboarding");
+        await advance(3000);
+        expect(promptResults).toEqual([expect.objectContaining({type: "native", origin: "app", placement: "onboarding", result: "denied", via: "dialog"})]);
+        reset();
+        state.os = "android";
+        autoAnswer = {push: [2000, "granted"]};
+        const again = await open();
+        await advance(4000);
+        expect(promptResults).toEqual([expect.objectContaining({type: "native", origin: "open", result: "granted"})]);
+        // Já ligada: o pedido volta na hora, sem pergunta, e não conta.
+        again.default.requestPushPermission({nativeEvent: {}} as any);
+        await advance(1000);
+        expect(promptResults.length).toBe(1);
+        // iPhone: conta a resposta rápida, e só uma vez.
+        for (const answer of ["granted", "denied"]) {
+            reset();
+            autoAnswer = {att: [1000, "granted"], push: [700, answer]};
+            const ios = await open();
+            await advance(4000, 100);
+            expect(promptResults).toEqual([expect.objectContaining({type: "native", origin: "open", result: answer, time_ms: 700})]);
+            ios.default.requestPushPermission();
+            await advance(2000);
+            expect(promptResults.length).toBe(1);
+        }
     });
 });

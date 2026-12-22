@@ -1127,7 +1127,25 @@ Pontos de atenção:
   O HTML exportado já contém as durações escolhidas e pode substituir o override do RC.
   Para ver em inglês, use `--locale en` no script ou `locale: "en"` nas props do tutorial.
 
-### 5.4.2 Modal de retenção (`retention`, opcional)
+### 5.4.2 Convite das notificações (`push_prompt`, opcional, 1.5.16)
+
+- Chave nova e **opcional** no bloco `utils`: `push_prompt` (`PushPromptConfig` em `utils/types.ts`). Sem ela, o diálogo do
+  sistema sai na abertura, como sempre. `type`: `native` (o de sempre) | `notification` | `bottomsheet` | `fullscreen` |
+  `dialog` | `dialog-text`. Opções, textos e tempos no README, "Pedido de notificação".
+- O app não ganha linha nova: o slot é montado pelo `AskForReviewOverlay` (que o `ExpoUtilsLayout` já inclui). Sem ele, a lib
+  mantém o diálogo do sistema.
+- Convite próprio do app (janela, onboarding, cartão): troque o `Utils.requestPushPermission()` por
+  `askForPushPermission({placement})` para o formato sair do Remote Config, ou por `enablePushNotifications({placement})` no
+  botão que já é o convite. Janela própria que aparece na entrada: tire, para não convidar duas vezes.
+- `pushDialogOnOpen: false` continua tirando o pedido da abertura; o convite só abre sozinho com `show_on` no Remote Config.
+- Ele abre depois do formulário do UMP e do ATT em qualquer `dialogOrder`, também com `push` antes deles e também quando é o
+  app que chama no meio da abertura: nenhum anúncio espera por ele. Os pedidos do app esperam (`appDialogsAfterOpen`), por até
+  3 min.
+- iPhone: a lib passa a importar o `react-native-screens` (todo app com expo-router já tem; nenhum módulo novo para compilar).
+- Lib anterior à 1.5.16 ignora a chave: publique na condição das versões do app que já a têm.
+- iPhone: ler a P-001 do `POLICY-CHECKS.md` antes de ligar um formato diferente de `native`.
+
+### 5.4.3 Modal de retenção (`retention`, opcional)
 
 - Chave nova e **opcional** no bloco `utils`: `retention` (`RetentionConfig` em `utils/types.ts`). Sem ela, fica
   desligado. Não migre nada: app que não usa continua compilando igual. O formato da fase 1 (`enabled`, `style`,

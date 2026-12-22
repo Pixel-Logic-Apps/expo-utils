@@ -83,6 +83,24 @@ export interface RetentionTranslations {
     units: {per: Record<RetentionPeriodUnit, RetentionPluralForms>; first: Record<RetentionPeriodUnit, RetentionPluralForms>};
 }
 
+/**
+ * Convite para ligar as notificações (utils/push-prompt.ts). `{app}` é o nome do app. O "Agora não" é o `retention.dismiss`.
+ *  - `iosButton`: no iPhone o botão que leva ao pedido do sistema tem texto neutro (P-001 em templates/POLICY-CHECKS.md).
+ *  - `android` e `ios`: as palavras do próprio sistema, para o formato `dialog-text` (Android: PermissionController do
+ *    Android 16; iPhone: UserNotificationsServer do iOS 27.2).
+ */
+export interface PushPromptTranslations {
+    title: string;
+    message: string;
+    button: string;
+    iosButton: string;
+    settingsMessage: string;
+    settingsButton: string;
+    now: string;
+    android: {title: string; allow: string; deny: string};
+    ios: {title: string; message: string};
+}
+
 export interface Translations {
     updateRequired: string;
     updateMessage: string;
@@ -91,6 +109,7 @@ export interface Translations {
     /** Botões do alerta de uma notificação que chega com o app aberto (`onPushOpened`). */
     openMessage: string;
     closeMessage: string;
+    pushPrompt: PushPromptTranslations;
     retention: RetentionTranslations;
 }
 
@@ -104,6 +123,20 @@ export const translations: Record<string, Translations> = {
         newMessage: "Nova Mensagem",
         openMessage: "Ver",
         closeMessage: "Fechar",
+        pushPrompt: {
+            title: "Ative as notificações",
+            message: "Receba as novidades do {app} assim que saírem.",
+            button: "Ativar notificações",
+            iosButton: "Continuar",
+            settingsMessage: "Para receber os avisos, ligue as notificações do {app} nos ajustes do celular.",
+            settingsButton: "Abrir ajustes",
+            now: "agora",
+            android: {title: "Permitir que o app {app} envie notificações?", allow: "Permitir", deny: "Não permitir"},
+            ios: {
+                title: "O app {app} deseja enviar notificações",
+                message: "As notificações podem incluir alertas, sons e avisos nos ícones, os quais podem ser configurados nos Ajustes.",
+            },
+        },
         retention: {
             lostHeader: "Seu teste grátis foi cancelado",
             lostBody: "Os anúncios voltaram. Reative a assinatura para continuar usando o {app} sem anúncios.",
@@ -185,6 +218,20 @@ export const translations: Record<string, Translations> = {
         newMessage: "New Message",
         openMessage: "View",
         closeMessage: "Close",
+        pushPrompt: {
+            title: "Turn on notifications",
+            message: "Get news from {app} as soon as it comes out.",
+            button: "Turn on notifications",
+            iosButton: "Continue",
+            settingsMessage: "To get alerts, turn on notifications for {app} in your phone’s settings.",
+            settingsButton: "Open settings",
+            now: "now",
+            android: {title: "Allow {app} to send you notifications?", allow: "Allow", deny: "Don’t allow"},
+            ios: {
+                title: "“{app}” Would Like to Send You Notifications",
+                message: "Notifications may include alerts, sounds, and icon badges. These can be configured in Settings.",
+            },
+        },
         retention: {
             lostHeader: "Your free trial was canceled",
             lostBody: "Ads are back. Reactivate your subscription to keep using {app} without ads.",
@@ -266,6 +313,20 @@ export const translations: Record<string, Translations> = {
         newMessage: "Nuevo Mensaje",
         openMessage: "Ver",
         closeMessage: "Cerrar",
+        pushPrompt: {
+            title: "Activa las notificaciones",
+            message: "Recibe las novedades de {app} en cuanto salgan.",
+            button: "Activar notificaciones",
+            iosButton: "Continuar",
+            settingsMessage: "Para recibir los avisos, activa las notificaciones de {app} en los ajustes del teléfono.",
+            settingsButton: "Abrir ajustes",
+            now: "ahora",
+            android: {title: "¿Permitir que {app} te envíe notificaciones?", allow: "Permitir", deny: "No permitir"},
+            ios: {
+                title: "{app} quiere enviarte notificaciones",
+                message: "Las notificaciones pueden incluir sonidos, avisos y globos en la pantalla de inicio. Puedes configurarlas desde Ajustes.",
+            },
+        },
         retention: {
             lostHeader: "Tu prueba gratuita se canceló",
             lostBody: "Los anuncios volvieron. Reactiva la suscripción para seguir usando {app} sin anuncios.",
@@ -348,6 +409,20 @@ export const translations: Record<string, Translations> = {
         newMessage: "Nouveau Message",
         openMessage: "Voir",
         closeMessage: "Fermer",
+        pushPrompt: {
+            title: "Activez les notifications",
+            message: "Recevez les nouveautés de {app} dès leur sortie.",
+            button: "Activer les notifications",
+            iosButton: "Continuer",
+            settingsMessage: "Pour recevoir les alertes, activez les notifications de {app} dans les réglages du téléphone.",
+            settingsButton: "Ouvrir les réglages",
+            now: "maintenant",
+            android: {title: "Autoriser {app} à vous envoyer des notifications ?", allow: "Autoriser", deny: "Ne pas autoriser"},
+            ios: {
+                title: "Autorisez-vous «\u00A0{app}\u00A0» à vous envoyer des notifications\u00A0?",
+                message: "Les notifications peuvent inclure des alertes, des sons et des pastilles d’icônes. Vous pouvez les configurer dans Réglages.",
+            },
+        },
         retention: {
             lostHeader: "Votre essai gratuit a été annulé",
             lostBody: "Les publicités sont de retour. Réactivez l'abonnement pour continuer à utiliser {app} sans publicité.",
@@ -429,6 +504,20 @@ export const translations: Record<string, Translations> = {
         newMessage: "Neue Nachricht",
         openMessage: "Ansehen",
         closeMessage: "Schließen",
+        pushPrompt: {
+            title: "Benachrichtigungen aktivieren",
+            message: "Erhalte Neuigkeiten von {app}, sobald sie erscheinen.",
+            button: "Benachrichtigungen aktivieren",
+            iosButton: "Weiter",
+            settingsMessage: "Um Hinweise zu erhalten, aktiviere die Benachrichtigungen für {app} in den Einstellungen deines Telefons.",
+            settingsButton: "Einstellungen öffnen",
+            now: "jetzt",
+            android: {title: "{app} erlauben, dir Benachrichtigungen zu senden?", allow: "Zulassen", deny: "Nicht zulassen"},
+            ios: {
+                title: "„{app}“ möchte dir Mitteilungen senden",
+                message: "Mitteilungen können Hinweise, Töne und Symbolkennzeichen sein. Sie können in den Einstellungen konfiguriert werden.",
+            },
+        },
         retention: {
             lostHeader: "Deine kostenlose Testphase wurde gekündigt",
             lostBody: "Die Werbung ist zurück. Aktiviere dein Abo wieder, um {app} weiter ohne Werbung zu nutzen.",
@@ -510,6 +599,20 @@ export const translations: Record<string, Translations> = {
         newMessage: "Nuovo Messaggio",
         openMessage: "Vedi",
         closeMessage: "Chiudi",
+        pushPrompt: {
+            title: "Attiva le notifiche",
+            message: "Ricevi le novità di {app} appena escono.",
+            button: "Attiva le notifiche",
+            iosButton: "Continua",
+            settingsMessage: "Per ricevere gli avvisi, attiva le notifiche di {app} nelle impostazioni del telefono.",
+            settingsButton: "Apri impostazioni",
+            now: "ora",
+            android: {title: "Consentire all'app {app} di inviarti notifiche?", allow: "Consenti", deny: "Non consentire"},
+            ios: {
+                title: "“{app}” vorrebbe inviarti delle notifiche",
+                message: "Le notifiche possono includere avvisi, suoni e badge icone configurabili in Impostazioni.",
+            },
+        },
         retention: {
             lostHeader: "La tua prova gratuita è stata annullata",
             lostBody: "La pubblicità è tornata. Riattiva l'abbonamento per continuare a usare {app} senza pubblicità.",
@@ -591,6 +694,20 @@ export const translations: Record<string, Translations> = {
         newMessage: "新しいメッセージ",
         openMessage: "見る",
         closeMessage: "閉じる",
+        pushPrompt: {
+            title: "通知をオンにしましょう",
+            message: "{app}の最新情報をいち早くお届けします。",
+            button: "通知をオンにする",
+            iosButton: "続ける",
+            settingsMessage: "お知らせを受け取るには、端末の設定で{app}の通知をオンにしてください。",
+            settingsButton: "設定を開く",
+            now: "今",
+            android: {title: "通知の送信を {app} に許可しますか？", allow: "許可", deny: "許可しない"},
+            ios: {
+                title: "“{app}”は通知を送信します。よろしいですか?",
+                message: "通知方法は、テキスト、サウンド、アイコンバッジが利用できる可能性があります。通知方法は“設定”で設定できます。",
+            },
+        },
         retention: {
             lostHeader: "無料トライアルがキャンセルされました",
             lostBody: "広告が再び表示されるようになりました。サブスクリプションを再開すると、{app}を広告なしで引き続きご利用いただけます。",
@@ -672,6 +789,20 @@ export const translations: Record<string, Translations> = {
         newMessage: "새 메시지",
         openMessage: "보기",
         closeMessage: "닫기",
+        pushPrompt: {
+            title: "알림을 켜세요",
+            message: "{app}의 새 소식을 바로 받아보세요.",
+            button: "알림 켜기",
+            iosButton: "계속",
+            settingsMessage: "알림을 받으려면 휴대폰 설정에서 {app} 알림을 켜세요.",
+            settingsButton: "설정 열기",
+            now: "지금",
+            android: {title: "{app}에서 알림을 보내도록 허용하시겠습니까?", allow: "허용", deny: "허용 안함"},
+            ios: {
+                title: "‘{app}’에서 알림을 보내고자 합니다.",
+                message: "경고, 사운드 및 아이콘 배지가 알림에 포함될 수 있습니다. 설정에서 이를 구성할 수 있습니다.",
+            },
+        },
         retention: {
             lostHeader: "무료 체험이 취소되었습니다",
             lostBody: "광고가 다시 표시됩니다. 광고 없이 계속 이용하려면 구독을 다시 활성화하세요.",
@@ -754,6 +885,20 @@ export const translations: Record<string, Translations> = {
         newMessage: "新消息",
         openMessage: "查看",
         closeMessage: "关闭",
+        pushPrompt: {
+            title: "开启通知",
+            message: "第一时间获取 {app} 的最新消息。",
+            button: "开启通知",
+            iosButton: "继续",
+            settingsMessage: "如需接收提醒，请在手机设置中开启 {app} 的通知。",
+            settingsButton: "打开设置",
+            now: "现在",
+            android: {title: "要允许“{app}”向您发送通知吗？", allow: "允许", deny: "不允许"},
+            ios: {
+                title: "“{app}”想给你发送通知",
+                message: "通知可能包括提醒、声音和图标标记。可在“设置”中配置相关功能。",
+            },
+        },
         retention: {
             lostHeader: "你的免费试用已取消",
             lostBody: "广告已恢复显示。重新开启订阅，即可继续无广告使用 {app}。",
@@ -835,6 +980,20 @@ export const translations: Record<string, Translations> = {
         newMessage: "Новое сообщение",
         openMessage: "Открыть",
         closeMessage: "Закрыть",
+        pushPrompt: {
+            title: "Включите уведомления",
+            message: "Узнавайте новости {app} сразу после выхода.",
+            button: "Включить уведомления",
+            iosButton: "Продолжить",
+            settingsMessage: "Чтобы получать оповещения, включите уведомления {app} в настройках телефона.",
+            settingsButton: "Открыть настройки",
+            now: "сейчас",
+            android: {title: "Разрешить приложению {app} отправлять уведомления?", allow: "Разрешить", deny: "Запретить"},
+            ios: {
+                title: "Приложение «{app}» запрашивает разрешение на\u00A0отправку уведомлений",
+                message: "Уведомления могут содержать напоминания, звуки и наклейки значков. Их конфигурирование возможно в Настройках.",
+            },
+        },
         retention: {
             lostHeader: "Ваш бесплатный пробный период отменён",
             lostBody: "Реклама вернулась. Возобновите подписку, чтобы пользоваться приложением {app} без рекламы.",
@@ -916,6 +1075,20 @@ export const translations: Record<string, Translations> = {
         newMessage: "رسالة جديدة",
         openMessage: "عرض",
         closeMessage: "إغلاق",
+        pushPrompt: {
+            title: "فعّل الإشعارات",
+            message: "احصل على أخبار {app} فور صدورها.",
+            button: "تفعيل الإشعارات",
+            iosButton: "متابعة",
+            settingsMessage: "لتلقي التنبيهات، فعّل إشعارات {app} من إعدادات الهاتف.",
+            settingsButton: "فتح الإعدادات",
+            now: "الآن",
+            android: {title: "هل تريد السماح لتطبيق {app} بإرسال إشعارات إليك؟", allow: "سماح", deny: "عدم السماح"},
+            ios: {
+                title: "يود تطبيق {app} إرسال الإشعارات إليك",
+                message: "يمكن أن تتضمن الإشعارات تنبيهات وأصوات وشارات على الأيقونة. يمكن تكوين ذلك في الإعدادات.",
+            },
+        },
         retention: {
             lostHeader: "تم إلغاء الفترة التجريبية المجانية",
             lostBody: "عادت الإعلانات. أعِد تفعيل الاشتراك لمواصلة استخدام {app} بدون إعلانات.",
@@ -997,6 +1170,20 @@ export const translations: Record<string, Translations> = {
         newMessage: "Nieuw Bericht",
         openMessage: "Bekijken",
         closeMessage: "Sluiten",
+        pushPrompt: {
+            title: "Zet meldingen aan",
+            message: "Ontvang nieuws van {app} zodra het uitkomt.",
+            button: "Meldingen aanzetten",
+            iosButton: "Doorgaan",
+            settingsMessage: "Zet de meldingen van {app} aan in de instellingen van je telefoon om berichten te ontvangen.",
+            settingsButton: "Instellingen openen",
+            now: "nu",
+            android: {title: "Toestaan dat {app} je meldingen stuurt?", allow: "Toestaan", deny: "Niet toestaan"},
+            ios: {
+                title: "{app} wil je meldingen sturen",
+                message: "Meldingen kunnen bestaan uit waarschuwingen, geluiden en symboolbadges. Dit kun je instellen in Instellingen.",
+            },
+        },
         retention: {
             lostHeader: "Je gratis proefperiode is opgezegd",
             lostBody: "De advertenties zijn terug. Activeer je abonnement opnieuw om {app} zonder advertenties te blijven gebruiken.",

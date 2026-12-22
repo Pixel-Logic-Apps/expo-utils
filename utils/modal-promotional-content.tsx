@@ -4,11 +4,12 @@ import DEFAULT_NOTIFICATION_BG from "../assets/notification-bg-terrazzo.jpg";
 import {LinearGradient} from "expo-linear-gradient";
 import {getLocales} from "expo-localization";
 import * as Linking from "expo-linking";
-import React, {useEffect, useRef, useState} from "react";
+import React, {useEffect, useId, useRef, useState} from "react";
 import {Animated, Dimensions, Image, Modal, PanResponder, Pressable, StyleSheet, Text, View, ViewStyle} from "react-native";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {useVideoPlayer, VideoView} from "expo-video";
 import {expoUtilsWarn, waitAttFlowDone} from "./Utils";
+import {setOverlayOpen} from "./fullscreen-guard";
 import {logUtilsEvent} from "./analytics";
 import {RetentionModalSlot} from "./retention-modal";
 import type {PromotionalConfig, PromotionalShadow} from "./types";
@@ -1143,6 +1144,14 @@ export function PromotionalBanner({colors: colorsProp, t, style, size = "small",
 // Também monta o slot do modal de retenção (trial cancelado), com ou sem promo configurado: o template
 // padrão renderiza este componente sem o ExpoUtilsLayout. Só um slot desenha (o de menor prioridade).
 export default function PromotionalContent(props: Props) {
+    // O convite das notificações (utils/push-prompt.ts) espera o promo fechar.
+    const overlayId = useId();
+    const {visible} = props;
+    useEffect(() => {
+        if (!visible) return;
+        setOverlayOpen(overlayId, true);
+        return () => setOverlayOpen(overlayId, false);
+    }, [visible, overlayId]);
     return (
         <>
             <PromotionalContentByType {...props} />

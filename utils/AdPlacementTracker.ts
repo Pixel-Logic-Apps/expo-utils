@@ -33,6 +33,17 @@ export function setCurrentRoute(pathname: string) {
     if (!normalized) normalized = "index";
     currentRoute = normalized;
     expoUtilsLog(`[expo-utils] Route set: ${currentRoute}`);
+    routeListeners.forEach((listener) => listener(currentRoute));
+}
+
+const routeListeners = new Set<(route: string) => void>();
+
+/** Avisa a cada tela nova (a rota no formato do getCurrentRoute). Devolve a função que para de avisar. */
+export function onRouteChange(listener: (route: string) => void): () => void {
+    routeListeners.add(listener);
+    return () => {
+        routeListeners.delete(listener);
+    };
 }
 
 /**

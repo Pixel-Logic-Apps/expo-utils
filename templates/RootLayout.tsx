@@ -89,5 +89,8 @@ appDialogsAfterOpen (default false) faz os pedidos do app pela trava
 (Utils.withPermissionPrompt, ex.: localização) esperarem os diálogos da abertura.
 appOpenOnLaunch (default false) mostra um app open sobre o splash, antes de o app
 aparecer; no layout explícito, {appOpenOnLaunch: true} no 4º argumento do prepare.
+pushPrompt define o convite das notificações deste app (formato, textos, cores, imagem);
+no layout explícito, setPushPromptDefaults({...}) antes do prepare. Sem ele e sem o
+push_prompt no Remote Config, quem pergunta é o diálogo do sistema.
 ───────────────────────────────────────────────────────────────────────────
 */

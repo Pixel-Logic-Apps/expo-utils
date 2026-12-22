@@ -140,6 +140,7 @@ const adsSdk = (version: string) => ({
 const useSdk = (version: string) => mock.module("react-native-google-mobile-ads", () => adsSdk(version));
 useSdk("17.5.0");
 mock.module("@react-native-firebase/messaging", () => ({
+    hasPermission: () => Promise.resolve(-1),
     getMessaging: stub(),
     requestPermission: resolved(1),
     onMessage: stub(),

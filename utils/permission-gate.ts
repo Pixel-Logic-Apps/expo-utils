@@ -198,6 +198,8 @@ export type PermissionGate<S> = {
     run: () => PermissionFlow<S>;
     /** O fluxo começou e ainda vai pedir (ou está pedindo) nesta abertura. */
     isPending: () => boolean;
+    /** Pendente, mas só pede de novo no próximo "ficou ativo": nada na tela nem a caminho dela. */
+    isAsleep: () => boolean;
     /** Pedidos feitos nesta abertura. */
     attempts: () => number;
 };
@@ -207,6 +209,7 @@ export const createPermissionGate = <S>(options: PermissionGateOptions<S>): Perm
     const lost = options.lost ?? ((status: S) => canAsk(status));
     let flow: PermissionFlow<S> | null = null;
     let running = false;
+    let asleep = false;
     let attempts = 0;
 
     const start = (): PermissionFlow<S> => {
@@ -247,7 +250,9 @@ export const createPermissionGate = <S>(options: PermissionGateOptions<S>): Perm
                         const late = await Promise.race([watch.nextActive.then(none), pending.catch(none)]);
                         if (late !== TIMED_OUT && !lost(late, watch.leftActive())) return {status: late, attempts};
                     } else {
+                        asleep = true;
                         await watch.nextActive;
+                        asleep = false;
                     }
                 } finally {
                     asked.watch?.stop();
@@ -276,6 +281,7 @@ export const createPermissionGate = <S>(options: PermissionGateOptions<S>): Perm
             return flow;
         },
         isPending: () => running,
+        isAsleep: () => asleep,
         attempts: () => attempts,
     };
 };

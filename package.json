@@ -90,6 +90,7 @@
         "react-native-google-mobile-ads": ">=16.4.0",
         "react-native-purchases": ">=10.4.2",
         "react-native-safe-area-context": ">=5.7.0",
+        "react-native-screens": ">=4.25.2",
         "react-native-webview": ">=13.16.1",
         "expo-asset": ">=57.0.0"
     },
@@ -229,6 +230,9 @@
         "react-native-safe-area-context": {
             "optional": true
         },
+        "react-native-screens": {
+            "optional": true
+        },
         "react-native-webview": {
             "optional": true
         },
@@ -267,6 +271,7 @@
         "react-native-google-mobile-ads": "17.4.0",
         "react-native-purchases": "10.15.1",
         "react-native-safe-area-context": "~5.10.1",
+        "react-native-screens": "~4.30.0",
         "react-native-webview": "14.0.1",
         "typescript": "~6.0.3"
     },

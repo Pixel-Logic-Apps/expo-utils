@@ -7,6 +7,7 @@ import {expect, mock, test} from "bun:test";
 const stub = () => () => {};
 const resolved = (value?: any) => () => Promise.resolve(value);
 const prepared: any[] = [];
+const pushDefaults: any[] = [];
 // O prepare da vez (com o app open da abertura, ele só termina quando o anúncio sai) e o que o boot chamou depois dele.
 let preparing: Promise<void> = Promise.resolve();
 let after: string[] = [];
@@ -43,6 +44,7 @@ mock.module("../utils/modal-promotional-content", () => ({
     usePromotional: () => ({visible: false, show: () => after.push("promoção"), hide: stub()}),
 }));
 mock.module("../utils/retention-modal", () => ({RetentionModalSlot: () => null}));
+mock.module("../utils/push-prompt", () => ({setPushPromptDefaults: (defaults: any) => pushDefaults.push(defaults)}));
 mock.module("../utils/use-config-version", () => ({useConfigVersion: () => 0}));
 
 const {ExpoUtilsLayout} = await import("../utils/ExpoUtilsLayout");
@@ -86,4 +88,16 @@ test("appOpenOnLaunch: repassado, e o onReady, a volta ao app e a promoção só
     adClosed();
     await flush();
     expect(after).toEqual(["onReady", "volta ao app", "promoção"]);
+});
+
+test("pushPrompt: vira o padrão do app para o convite das notificações, antes do prepare", async () => {
+    pushDefaults.length = 0;
+    await boot({});
+    expect(pushDefaults).toEqual([]);
+    const pushPrompt = {type: "bottomsheet", colors: {button: "#FFD400"}};
+    prepared.length = 0;
+    preparing = new Promise(() => {});
+    void boot({pushPrompt});
+    expect(pushDefaults).toEqual([pushPrompt]);
+    expect(prepared.length).toBe(0); // o prepare ainda nem começou
 });

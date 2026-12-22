@@ -1,5 +1,5 @@
 /// <reference path="./images.d.ts" />
-import React, {useContext, useEffect, useRef} from "react";
+import React, {useContext, useEffect, useId, useRef} from "react";
 import DEFAULT_REVIEW_IMAGE from "../assets/banner-star.jpg";
 import {
     View,
@@ -30,6 +30,8 @@ import type {ReviewStyle} from "./types";
 import {SquircleCorners, SquircleFill} from "./squircle";
 import {RetentionModalSlot} from "./retention-modal";
 import {NativeAlertSlot} from "./native-alert-slot";
+import {PushPromptSlot} from "./push-prompt-modal";
+import {setOverlayOpen} from "./fullscreen-guard";
 import {GLASS_SECONDARY, GlassButton} from "./glass-button";
 
 // Sistema de eventos para mostrar o popup de review
@@ -669,15 +671,17 @@ const buildVariants = (winHeight: number, bars: SystemBars): Record<ReviewStyle,
 });
 
 /**
- * O overlay tambem monta o slot do modal de retencao (trial cancelado) e o do Alert.alert nativo: o template
- * padrao renderiza este componente sem o ExpoUtilsLayout, e assim os dois funcionam sem linha nova no app. Os
- * slots ficam sempre na mesma posicao ([overlay | null, retencao, alerta]), aberto ou fechado, para nao remontar.
+ * O overlay tambem monta o slot do modal de retencao (trial cancelado), o do Alert.alert nativo e o do convite das
+ * notificacoes: o template padrao renderiza este componente sem o ExpoUtilsLayout, e assim os tres funcionam sem linha
+ * nova no app. Os slots ficam sempre na mesma posicao ([overlay | null, retencao, alerta, convite]), aberto ou fechado,
+ * para nao remontar.
  */
 const withSlots = (overlay: React.ReactNode) => (
     <>
         {overlay}
         <RetentionModalSlot priority={1} />
         <NativeAlertSlot />
+        <PushPromptSlot />
     </>
 );
 
@@ -749,6 +753,14 @@ const AskForReviewOverlay: React.FC<AskForReviewOverlayProps> = ({
             AskForReviewEvents.setImage(image);
         }
     }, [texts, image]);
+
+    // O convite das notificações (utils/push-prompt.ts) espera o popup fechar.
+    const overlayId = useId();
+    useEffect(() => {
+        if (!visible) return;
+        setOverlayOpen(overlayId, true);
+        return () => setOverlayOpen(overlayId, false);
+    }, [visible, overlayId]);
 
     useEffect(() => {
         if (visible) {

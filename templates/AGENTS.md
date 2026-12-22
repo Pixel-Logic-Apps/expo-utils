@@ -343,5 +343,8 @@ reimplementa nada disso.
   customer no dashboard (o ID sai no log `RC appUserID`), não o log local.
 - Sender de push: mandar `data: {push_id: "<id>"}` junto da notificação — é o que permite calcular
   a taxa de abertura por notificação (`push_opened` ÷ `push_received`).
+- Pedir notificação: `askForPushPermission({placement})`, e não um convite próprio nem o `requestPermission` do RNFB. O
+  formato (diálogo do sistema, folha, tela cheia, aviso…), os textos e a frequência saem do `push_prompt` no Remote Config.
+  Botão "Ativar" que o app já desenha: `enablePushNotifications({placement})`.
 - Aviso que abre uma tela: `onPushOpened(abrir, podeAbrir)` do `expo-utils`, depois do app pronto.
   Com `podeAbrir`, o alerta do app aberto ganha "Ver" e "Fechar".

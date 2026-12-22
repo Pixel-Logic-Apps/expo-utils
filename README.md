@@ -59,7 +59,7 @@ Por padrão a lib mostra, logo depois da 1ª tela, o consentimento do UMP (só n
 |-------|---------|-------------------|
 | `umpDialogOnOpen` | consentimento do UMP | `Utils.requestUmpConsent()` |
 | `attDialogOnOpen` | alerta do ATT | `Utils.requestAttPermission()` |
-| `pushDialogOnOpen` | permissão de notificação | `Utils.requestPushPermission()` |
+| `pushDialogOnOpen` | permissão de notificação | `Utils.requestPushPermission()` ou, para o formato sair do Remote Config, [`askForPushPermission()`](#-pedido-de-notificação) |
 
 Padrão `true` (como sempre foi). As funções passam pela mesma trava de permissão (um diálogo por vez), esperam o formulário do UMP fechar se ele estiver aberto (e a notificação espera o ATT em andamento), contam no `consent_flow` (UMP ainda não pedido sai como `not_asked`) e podem ser chamadas mais de uma vez (o ATT não é pedido de novo na mesma abertura; se o iOS descartar o pedido, o `requestAttPermission` volta em até 60 s com o app ativo). Com `umpDialogOnOpen: false`, chamar o `requestUmpConsent` antes do ATT e dos anúncios é responsabilidade do app. Com `attDialogOnOpen: false`, o FB e a atribuição sobem sem o IDFA e são atualizados quando a pessoa responde. O formato antigo (`Utils.prepare(..., false)` e a prop `fcmTrackingAllowed`) continua valendo como `pushDialogOnOpen: false`.
 
@@ -345,6 +345,7 @@ Para uso sem hook, use `new PaywallController({t})` ou os métodos estáticos de
 | `review_type_delay` | number | ms até habilitar botão "Agora não" no popup de review (ex: 3000 = 3s) |
 | `review_show_delay` | number | ms antes do review **aparecer** (usado por `askForReview` se `showDelay` não for passado) |
 | `review_style` | string | layout do popup: `"bottomsheet"` (padrão, card embaixo) \| `"formsheet"` (sheet 100% largura sem raio, metade da tela, X + 1 botão) \| `"centered"` (card no meio, botões empilhados) \| `"fullscreen"` (tela cheia, X + 1 botão no rodapé). Override local: prop `variant` |
+| `push_prompt` | object | Pedido de notificação (1.5.16+): `type` (`"native"`, padrão, ou um convite do app: `"notification"`, `"bottomsheet"`, `"fullscreen"`, `"dialog"`, `"dialog-text"`), textos, imagem, cores, "Agora não" e quando aparece. Ver [Pedido de notificação](#-pedido-de-notificação) |
 | `repeat_ads_count` | number | Quantidade de ações antes de mostrar anúncio |
 | `ad_blocklist` | string[] | Lista de placement IDs bloqueados |
 | `taichi_events` | string[] | Nomes Taichi habilitados: ausente = todos os 60; `[]` = sem emissões; lista = apenas os nomes indicados. A soma é mantida. |
@@ -1149,6 +1150,78 @@ admin.messaging().send({
 > idiomas = 12 envios (em vez de dezenas por país). **Nunca use `!` sozinho**: `!('x' in topics)`
 > atinge todos os aparelhos do projeto Firebase, inclusive os de outros apps e os sem tópico.
 
+## 🔔 Pedido de notificação
+
+### `push_prompt`: o diálogo do sistema ou um convite do app (1.5.16+)
+
+O sistema só pergunta 2 vezes no Android (13 em diante) e 1 no iPhone. Com o `push_prompt` no Remote Config, a lib mostra antes um convite do app, e o diálogo do sistema só sai quando a pessoa toca no botão: quem toca em "Agora não" não gasta a pergunta, e o convite pode voltar a cada entrada no app. Quando o sistema não pergunta mais, o mesmo convite leva aos ajustes de notificação do celular. Sem a chave, nada muda: o diálogo do sistema sai na abertura, como sempre.
+
+| `type` | Como é |
+|--------|--------|
+| `native` (padrão) | o diálogo do sistema, direto |
+| `notification` | aviso no alto (ou embaixo) da tela, com a cara de uma notificação; o app continua usável, e o aviso sai sozinho em 10 s |
+| `bottomsheet` | folha de baixo, que fecha arrastando |
+| `fullscreen` | tela inteira |
+| `dialog` | cartão no meio, com imagem ou ícone |
+| `dialog-text` | só texto, igual ao diálogo do sistema. No iPhone é o próprio alerta do sistema, enquanto não houver tempo, cor, ícone ou X configurado. Texto, cor e ícone que o app definiu para outro formato não entram: ponha junto do `type` os que quiser mudar |
+
+```json
+"push_prompt": {
+  "type": "bottomsheet",
+  "not_now_hide_seconds": 5,
+  "colors": {"button": "#FFD400", "icon_background": "#0B57D0"},
+  "texts": {
+    "pt": {"title": "Ative as notificações", "message": "Receba as novidades do {app}."},
+    "en": {"title": "Turn on notifications"}
+  }
+}
+```
+
+Não há linha nova no app: quem desenha é o `AskForReviewOverlay`, que o `ExpoUtilsLayout` e o `_layout` padrão já montam.
+
+**Opções** (todas opcionais; lista com os padrões em `PushPromptConfig`, `utils/types.ts`):
+
+| Grupo | Chaves |
+|-------|--------|
+| "Agora não" | `not_now_enabled` (tem ou não) · `not_now_hide_seconds` (some depois de N s; padrão 5, `dialog-text` 0) · `not_now_delay_seconds` (só pode ser tocado depois de N s, com a contagem no botão) · `not_now_limit` (depois de N toques o convite vem sem ele) · `not_now_text` |
+| Fechar | `dismissible` (toque fora, arrastar e Voltar) · `close_button` (X) · `auto_hide_seconds` (fecha sozinho) |
+| Quando aparece | `show_on` (`entry` toda entrada no app, `open` só ao abrir do zero, `manual` só quando o app chama) · `show_delay_seconds` · `min_opens` · `min_interval_hours` · `min_away_seconds` · `max_shows` · `screens` · `when_blocked` (`skip`: não convida quem só liga nos ajustes) |
+| Textos | `title`, `message`, `button_text` e os de quem só liga nos ajustes (`settings_title`, `settings_message`, `settings_button_text`); por língua em `texts`; `{app}` vira o nome do app. Sem nada, os da lib, em 12 línguas. `language` força uma língua (app que só tem português) |
+| Visual | `image_url` (https), `image_height`, `image_fit` · `icon` (`bell`, `app`, `none`) · `colors` e `colors_dark` · `theme` · `title_size` e `message_size` · `position` (aviso no alto ou embaixo) · `buttons_layout` · `corner_radius` · `overlay_opacity` |
+
+- **Quem vence, campo a campo:** a chamada do app, o Remote Config, o que o app definiu, o padrão da lib. Valor inválido conta como ausente.
+- **Vez dele na abertura:** depois do formulário do UMP e do ATT (em qualquer `dialogOrder`), do splash e da tela cheia da entrada. **Nenhum anúncio espera pelo convite**, nem o formulário e o ATT que os liberam: é ele que espera, até 4 s pelo intersticial que está carregando e, na volta ao app, o app open. O `askForPushPermission` chamado no meio da abertura também espera o formulário e o ATT.
+- **Anúncio na tela do iPhone, ou diálogo da abertura sem resposta, por mais de 3 min:** o convite daquela entrada não abre, para não ficar por cima; o da próxima entrada, sim. No `askForPushPermission`, quem pergunta nesse caso é o diálogo do sistema.
+- **Anúncio que abre com o convite na tela** (com o aviso no alto, a pessoa continua usando o app): o convite sai da frente e volta quando o anúncio fecha.
+- **Os segundos contam com o convite à vista** ("Agora não", `auto_hide_seconds`, `time_ms`): param com um anúncio por cima e com a pessoa fora do app.
+- **`entry` não conta como entrada** a volta de um link, da loja, dos ajustes ou de uma compra que o próprio app abriu. App que sai por outro caminho que não o `Linking` avisa com `noteAppExit()`.
+- `pushDialogOnOpen: false` continua valendo: o convite só aparece sozinho se o `show_on` disser `entry` ou `open`.
+
+**No app:**
+
+```tsx
+import {askForPushPermission, enablePushNotifications, getPushPermission, setPushPromptDefaults, showPushPromptPreview, whenPushPromptSettled} from "expo-utils";
+
+// O que é deste app (ou a prop pushPrompt do ExpoUtilsLayout). Antes do Utils.prepare. O Remote Config vence.
+setPushPromptDefaults({type: "bottomsheet", image: require("./assets/push.png"), waitFor: () => primeiraTela});
+
+// No lugar do Utils.requestPushPermission(), que continua sendo sempre o diálogo do sistema.
+const result = await askForPushPermission({placement: "onboarding"}); // "granted" | "already_granted" | "denied" | "blocked" | "not_now" | "dismissed" | "error"
+
+// Botão "Ativar" que o próprio app desenha: direto ao sistema ou aos ajustes.
+const on = await enablePushNotifications({placement: "home_card"});
+
+await getPushPermission();     // "granted" | "can_ask" | "blocked" | null (não deu para ler)
+await whenPushPromptSettled(); // o que o app abre depois do convite da entrada
+showPushPromptPreview({type: "dialog-text", permission: "blocked", locale: "es"}); // só para ver: não pede, não conta, não registra
+```
+
+**iPhone, por cima de tudo:** o convite usa o `FullWindowOverlay` do `react-native-screens` (todo app com expo-router já tem) e aparece também sobre as telas `modal`. Nessa camada, os botões só são o vidro do iOS 26 com o `expo-modules-core` 58.2.0 ou mais novo no binário; antes dele, são a cápsula de sempre.
+
+**iPhone (Apple 5.1.1(iv), P-001 do `POLICY-CHECKS.md`):** a tela antes do pedido não pode ter botão "Permitir" nem saída que adie o pedido, e a Apple já recusou app nosso por isso. Por isso o botão padrão no iPhone é "Continuar". O "Agora não" e o fechar por fora continuam ligados: para tirar os dois só no iPhone, use uma condição do Remote Config com `not_now_enabled: false` e `dismissible: false`.
+
+**Analytics:** `push_prompt_show`, `push_prompt_action` e `push_prompt_result` (formato, tela, o que a pessoa tocou, em quanto tempo e quantas vezes já viu) e a user property `push_status`. Ver `docs/ANALYTICS-EVENTS.md`.
+
 ## ⭐ Sistema de Avaliações
 
 ### Função `askForReview()`
@@ -1932,6 +2005,7 @@ interface RemoteConfigUtilsType {
     taichi_events?: string[];       // Ausente = 60 marcos; [] = sem emissões; lista = subconjunto
     ad_blocklist?: string[];        // Placement IDs bloqueados
     promotional?: PromotionalConfig; // Config de conteúdo promocional
+    push_prompt?: PushPromptConfig; // Pedido de notificação: o diálogo do sistema ou um convite do app (1.5.16+)
     tiktokads?: { token: string; appid: string; tkappid: string; isdebug: boolean };
     clarity_id?: string;
     trends_tracking_url?: string;

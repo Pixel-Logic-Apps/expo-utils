@@ -309,6 +309,317 @@ export type RetentionConfig = {
  */
 export type ReviewType = "store-review" | "popup" | "popup-store" | "popup-always" | "popup-store-always" | "dialog";
 
+/**
+ * Como o app pede a permissão de notificação (`push_prompt.type`). Em todos menos no `native`, o diálogo do sistema só sai
+ * no botão principal: quem toca em "Agora não" não gasta uma das duas vezes que o Android pergunta, nem a única do iPhone,
+ * e o convite pode voltar.
+ * - `native`: o diálogo do sistema, direto, como sempre foi.
+ * - `notification`: um aviso no alto (ou embaixo) com a cara de uma notificação; o resto da tela continua usável.
+ * - `bottomsheet`: folha de baixo.
+ * - `fullscreen`: tela inteira.
+ * - `dialog`: cartão no meio da tela, com imagem ou ícone.
+ * - `dialog-text`: só texto, com o desenho do diálogo do sistema (o do Android 13+ no Android, o alerta no iPhone). Texto, cor
+ *   e ícone que o app definiu para outro formato não entram nele: valem os que vierem junto do `type`.
+ */
+export type PushPromptType = "native" | "notification" | "bottomsheet" | "fullscreen" | "dialog" | "dialog-text";
+
+/** Textos do convite numa língua (`push_prompt.texts.<lingua>`). `{app}` vira o nome do app. O que faltar cai nos da lib. */
+export type PushPromptTexts = {
+    title?: string;
+    message?: string;
+    button_text?: string;
+    not_now_text?: string;
+    settings_title?: string;
+    settings_message?: string;
+    settings_button_text?: string;
+};
+
+/** Cores do convite, em hex. */
+export type PushPromptColors = {
+    /**
+     * Fundo do botão principal.
+     * @label Botão
+     * @default a cor do app (seedColor)
+     */
+    button?: string;
+    /**
+     * @label Texto do botão
+     * @default branco, ou preto quando o fundo é claro
+     */
+    button_text?: string;
+    /**
+     * Fundo da folha, do cartão, da tela ou do aviso.
+     * @label Fundo
+     * @default branco (escuro no tema escuro)
+     */
+    background?: string;
+    /**
+     * @label Título
+     * @default preto (branco no tema escuro)
+     */
+    title?: string;
+    /**
+     * @label Mensagem
+     * @default cinza
+     */
+    message?: string;
+    /**
+     * Texto do "Agora não".
+     * @label Agora não
+     * @default a cor do app (seedColor)
+     */
+    not_now?: string;
+    /**
+     * Desenho do sino.
+     * @label Sino
+     * @default branco, ou preto quando o fundo é claro
+     */
+    icon?: string;
+    /**
+     * Círculo atrás do sino.
+     * @label Fundo do sino
+     * @default a cor do botão
+     */
+    icon_background?: string;
+};
+
+/**
+ * Pedido da permissão de notificação (chave `push_prompt` do bloco `utils`). Vale para o pedido da abertura e para o
+ * `askForPushPermission()` do app. Sem a chave: o que o app definiu com `setPushPromptDefaults` e, sem isso, o diálogo do
+ * sistema, como sempre. Valor desconhecido ou inválido conta como ausente. Regras em utils/push-prompt-config.ts.
+ */
+export type PushPromptConfig = {
+    /**
+     * native: o diálogo do sistema, direto. notification: aviso no alto da tela, com a cara de uma notificação. bottomsheet:
+     * folha de baixo. fullscreen: tela inteira. dialog: cartão no meio, com imagem ou ícone. dialog-text: só texto, igual ao
+     * diálogo do sistema (no iPhone é o próprio alerta dele, enquanto não houver tempo, cor, ícone ou X configurado).
+     * @label Formato
+     * @default native
+     */
+    type?: PushPromptType;
+    /**
+     * entry: toda vez que a pessoa entra no app sem as notificações ligadas, abrindo ou voltando. open: só ao abrir do zero.
+     * manual: só quando o app chama. O native é sempre open ou manual (o sistema só pergunta 2 vezes).
+     * @label Quando aparece
+     * @default entry (native: open; manual se o app desligou o pedido da abertura)
+     */
+    show_on?: "entry" | "open" | "manual";
+    /**
+     * false tira o "Agora não". Para não ter saída nenhuma sem passar pelo pedido do sistema, desligue também o "Fecha por
+     * fora".
+     * @label Tem "Agora não"
+     * @default ligado
+     */
+    not_now_enabled?: boolean;
+    /**
+     * O "Agora não" some depois destes segundos na tela, contados de quando ele pode ser tocado. 0: fica.
+     * @label "Agora não" some depois de (s)
+     * @default 5 (dialog-text: 0)
+     */
+    not_now_hide_seconds?: number;
+    /**
+     * O "Agora não" só pode ser tocado depois destes segundos, com a contagem no botão, como no pedido de avaliação. Até lá
+     * o convite também não fecha por fora.
+     * @label "Agora não" só depois de (s)
+     * @default 0
+     */
+    not_now_delay_seconds?: number;
+    /**
+     * Quantas vezes a pessoa pode tocar em "Agora não". Depois disso o convite aparece sem ele. 0: sem limite.
+     * @label Limite de "Agora não"
+     * @default 0
+     */
+    not_now_limit?: number;
+    /**
+     * Fecha tocando fora, arrastando ou no Voltar do Android.
+     * @label Fecha por fora
+     * @default ligado
+     */
+    dismissible?: boolean;
+    /**
+     * Mostra o X no canto.
+     * @label Botão X
+     * @default desligado
+     */
+    close_button?: boolean;
+    /**
+     * O convite fecha sozinho depois destes segundos. 0: fica até a pessoa responder.
+     * @label Fecha sozinho depois de (s)
+     * @default 0 (notification: 10)
+     */
+    auto_hide_seconds?: number;
+    /**
+     * `{app}` vira o nome do app. Vale para todas as línguas; por língua, use os Textos por língua.
+     * @label Título
+     * @default o da lib, na língua do aparelho
+     */
+    title?: string;
+    /**
+     * @label Mensagem
+     * @default a da lib, na língua do aparelho
+     */
+    message?: string;
+    /**
+     * @label Botão
+     * @default "Ativar notificações" ("Continuar" no iPhone)
+     */
+    button_text?: string;
+    /**
+     * @label Texto do "Agora não"
+     * @default "Agora não"
+     */
+    not_now_text?: string;
+    /**
+     * O título quando o sistema não pergunta mais e só dá para ligar nos ajustes do celular.
+     * @label Título (ajustes)
+     * @default o mesmo título
+     */
+    settings_title?: string;
+    /**
+     * @label Mensagem (ajustes)
+     * @default a da lib, na língua do aparelho
+     */
+    settings_message?: string;
+    /**
+     * @label Botão (ajustes)
+     * @default "Abrir ajustes"
+     */
+    settings_button_text?: string;
+    /**
+     * Por língua: {"pt": {"title": "…"}, "en": {"title": "…"}}, com as mesmas chaves dos textos acima. Vence os textos acima.
+     * @label Textos por língua
+     * @default nenhum
+     */
+    texts?: Record<string, PushPromptTexts>;
+    /**
+     * Força a língua dos textos (ex.: "pt"), para app que só tem uma.
+     * @label Língua
+     * @default a do aparelho
+     */
+    language?: string;
+    /**
+     * Não vale no dialog-text, que tem as letras do sistema.
+     * @label Tamanho do título
+     * @default 22 (fullscreen: 28; notification: 15)
+     */
+    title_size?: number;
+    /**
+     * Não vale no dialog-text.
+     * @label Tamanho da mensagem
+     * @default 16 (notification: 14)
+     */
+    message_size?: number;
+    /**
+     * Imagem do alto (https). O dialog-text e o notification não têm imagem.
+     * @label Imagem
+     * @default a do app, se ele tiver uma
+     */
+    image_url?: string;
+    /**
+     * @label Altura da imagem
+     * @default 180 (fullscreen: 260)
+     */
+    image_height?: number;
+    /**
+     * cover preenche a faixa e corta o que sobra; contain mostra a imagem inteira.
+     * @label Encaixe da imagem
+     * @default cover
+     */
+    image_fit?: "cover" | "contain";
+    /**
+     * O desenho quando não há imagem: o sino, o ícone do app ou nada.
+     * @label Ícone
+     * @default bell (notification: app; dialog-text no iPhone: none)
+     */
+    icon?: "bell" | "app" | "none";
+    /**
+     * @label Cores
+     * @default as do app
+     */
+    colors?: PushPromptColors;
+    /**
+     * O que faltar aqui: botão e sino usam a cor de `colors`; fundo, título, mensagem e "Agora não", as do tema escuro.
+     * @label Cores no tema escuro
+     * @default as do app
+     */
+    colors_dark?: PushPromptColors;
+    /**
+     * auto segue o tema do celular.
+     * @label Tema
+     * @default auto
+     */
+    theme?: "auto" | "light" | "dark";
+    /**
+     * Só no notification.
+     * @label Lugar do aviso
+     * @default top
+     */
+    position?: "top" | "bottom";
+    /**
+     * stacked: um embaixo do outro. row: lado a lado (com textos curtos; o que não cabe encolhe). Só no bottomsheet, no
+     * fullscreen e no dialog.
+     * @label Botões
+     * @default stacked
+     */
+    buttons_layout?: "stacked" | "row";
+    /**
+     * Não vale no fullscreen nem no dialog-text.
+     * @label Raio dos cantos
+     * @default 28
+     */
+    corner_radius?: number;
+    /**
+     * Quanto o app escurece atrás, de 0 a 1.
+     * @label Fundo escuro
+     * @default 0.5 (dialog-text: 0.6)
+     */
+    overlay_opacity?: number;
+    /**
+     * Espera antes de aparecer, contada de quando seria a vez dele.
+     * @label Espera para aparecer (s)
+     * @default 0
+     */
+    show_delay_seconds?: number;
+    /**
+     * A partir de qual abertura do app ele aparece sozinho. 1: desde a primeira.
+     * @label A partir da abertura
+     * @default 1
+     */
+    min_opens?: number;
+    /**
+     * Tempo mínimo desde a última vez que ele apareceu, sozinho ou chamado pelo app, para aparecer sozinho de novo.
+     * @label Intervalo mínimo (h)
+     * @default 0
+     */
+    min_interval_hours?: number;
+    /**
+     * Quanto tempo fora do app a volta precisa ter para contar como entrada (show_on entry).
+     * @label Tempo fora para contar a volta (s)
+     * @default 0
+     */
+    min_away_seconds?: number;
+    /**
+     * Depois de aparecer estas vezes na vida da instalação (sozinho ou chamado pelo app), não aparece mais sozinho. 0: sem limite.
+     * @label Máximo de vezes
+     * @default 0
+     */
+    max_shows?: number;
+    /**
+     * Só aparece sozinho nestas telas (a rota: "index", "datas"…). Em outra tela, espera a pessoa chegar numa delas. Precisa
+     * do RouteTracker montado no app.
+     * @label Só nestas telas
+     * @default todas
+     */
+    screens?: string[];
+    /**
+     * O sistema não pergunta mais (2 recusas no Android, 1 no iPhone). settings: convida a ligar nos ajustes. skip: não
+     * aparece.
+     * @label Quando o sistema não pergunta mais
+     * @default settings
+     */
+    when_blocked?: "settings" | "skip";
+};
+
 /** O que a volta ao app faz com o Remote Config (`resume_config`; regra em utils/resume-config.ts). */
 export type ResumeConfig = "off" | "on_leave";
 
@@ -536,6 +847,14 @@ export interface RemoteConfigUtilsType {
      * @platform android
      */
     review_tutorial_html?: string;
+    /**
+     * Pedido da permissão de notificação: o diálogo do sistema ou um convite do app antes dele, com textos, imagem, cores,
+     * "Agora não" e quando aparece. Ver PushPromptConfig.
+     * @section Notificações
+     * @label Pedido de notificação
+     * @default o diálogo do sistema na abertura
+     */
+    push_prompt?: PushPromptConfig;
     /**
      * Anúncio de outro app: bottom-sheet, card, banner, tela cheia ou notificação.
      * @section Promo

@@ -87,6 +87,10 @@ import {canOpenPush, notePushOpened, type PushMessage} from "./push-open";
 import {getRevenueCatStatus as classifyRevenueCatStatus, syncRcStatus, type RcStatus} from "./rc-status";
 import {showRetentionPreview} from "./retention-events";
 import {parsePlayStoreVersion} from "./store-version";
+import {beginOwnTask} from "./fullscreen-guard";
+import {logPushPrompt} from "./push-prompt-analytics";
+import {openingPushAsker, pushPromptOpeningDone, reachPushPromptTurn, setPushPromptOpensByItself} from "./push-prompt-config";
+import {getPushPermission, isPushGranted, notePushAnswer, type PushAnswer} from "./push-status";
 
 // RNFB v22+ marca a API namespaced como deprecated. No v25 sumiram setConfigSettings/
 // setDefaults do modular; a forma web-compatible é atribuir `settings` / `defaultConfig`.
@@ -466,6 +470,8 @@ const umpDialogEnded = new Promise<void>((resolve) => (markUmpDialogEnded = reso
 let umpFormPending = false;
 // Com o UMP depois de outro diálogo: a consulta disse que há formulário (fica assim até o fim da sessão).
 let umpFormAfterOthers = false;
+// A consulta ou o formulário do UMP em andamento, em qualquer ordem. A consulta sem resposta deixa de contar em 1 min.
+let umpRunning = false;
 
 /**
  * Com o UMP depois de outro diálogo na ordem da abertura (dialogOrder): a consulta disse que há formulário nesta sessão, e a
@@ -494,8 +500,17 @@ const permissionLock = createPermissionLock(AppState, PERMISSION_LOCK_LIMIT_MS);
 // O pedido na trava (regras no withPermissionPrompt), sem a espera do appDialogsAfterOpen: é o que os pedidos da própria lib
 // usam (requestPushPermission), para não esperarem a cadeia que espera por eles.
 const promptInLock = async <T>(fn: () => Promise<T>): Promise<T> => {
-    const asked: {pending?: Promise<T>} = {};
-    const result = await permissionLock(() => (asked.pending = fn()));
+    const asked: {pending?: Promise<T>; endTask?: () => void} = {};
+    let result: T | typeof TIMED_OUT;
+    try {
+        result = await permissionLock(() => {
+            // O diálogo tira o app da frente no Android, e a volta dele não é uma entrada no app (utils/app-exit.ts).
+            asked.endTask = beginOwnTask();
+            return (asked.pending = fn());
+        });
+    } finally {
+        asked.endTask?.();
+    }
     if (result !== TIMED_OUT) return result;
     if (Platform.OS === "ios" && asked.pending) {
         const late = await withActiveLimit(AppState, asked.pending, PERMISSION_LOCK_LIMIT_MS);
@@ -600,17 +615,79 @@ const readAndroidPushPermission = async (): Promise<string> =>
 
 // Pedido real da notificação (Android: POST_NOTIFICATIONS; iOS: Firebase messaging), sem a trava: quem chama já está nela.
 // Já respondido, o sistema devolve a resposta sem mostrar nada.
-const askPushPermission = async (): Promise<string> => {
+const requestPush = async (): Promise<PushAnswer> => {
+    const from = Date.now();
+    // Em paralelo: o pedido não espera por ela, que no iOS às vezes não volta.
+    const before = getPushPermission();
+    let left = false;
+    const subscription = AppState.addEventListener("change", (state) => {
+        if (state !== "active") left = true;
+    });
+    let status = "error";
     try {
-        if (Platform.OS === "android") {
-            // "granted" | "denied" | "never_ask_again" (Android < 13 resolve sem diálogo)
-            return String(await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS));
-        }
-        return pushStatusLabel(Number(await requestPermission(getMessaging(getApp()))));
+        status =
+            Platform.OS === "android"
+                ? // "granted" | "denied" | "never_ask_again" (Android < 13 resolve sem diálogo)
+                  String(await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS))
+                : pushStatusLabel(Number(await requestPermission(getMessaging(getApp()))));
     } catch (e) {
         expoUtilsWarn("requestPushPermission:", e);
-        return "error";
     }
+    subscription.remove();
+    return {status, ms: Date.now() - from, left, before};
+};
+
+/** A pergunta do sistema na abertura apareceu? */
+let openPushAsked: Promise<boolean> = Promise.resolve(false);
+
+// O diálogo do sistema direto (`native`): a resposta também fica anotada (utils/push-status.ts) e vai para o Analytics, sem
+// atrasar quem espera por ela.
+const askPushPermission = async (origin: "open" | "app", placement?: string): Promise<string> => {
+    const answer = await requestPush();
+    const noted = notePushAnswer(answer);
+    if (origin === "open") openPushAsked = noted.then(({asked}) => asked);
+    void noted.then(({asked}) => {
+        if (!asked) return;
+        const result = isPushGranted(answer.status) ? "granted" : "denied";
+        logPushPrompt("result", {type: "native", origin, placement, state: "can_ask", result, via: "dialog", time_ms: answer.ms});
+    });
+    return answer.status;
+};
+
+/** Notificação pedida fora da cadeia (pushDialogOnOpen false, onboarding, convite, cartão do app): entra no consent_flow. */
+const notePushConsent = (status: string): void => {
+    consent.push = status;
+    consent.pushAttempts += 1;
+    if (consent.reported) reportConsentFlow();
+};
+
+/**
+ * Uso interno (utils/push-prompt.ts): o diálogo do sistema pelo botão do convite, na trava. Não espera o formulário do UMP nem
+ * o ATT, como o requestPushPermission: a pessoa acabou de tocar, e um ATT descartado pelo iOS pode não terminar. `asked`: a
+ * pergunta apareceu.
+ */
+export const askPushFromPrompt = async (): Promise<{granted: boolean; asked: boolean; ms: number}> => {
+    const answer = await promptInLock(requestPush);
+    notePushConsent(answer.status);
+    const {asked} = await notePushAnswer(answer);
+    return {granted: isPushGranted(answer.status), asked, ms: answer.ms};
+};
+
+/**
+ * Uso interno (utils/push-prompt.ts): o formulário do UMP, o ATT ou a pergunta de notificação da abertura está na tela ou a
+ * caminho dela. O ATT que o iOS descartou não conta: ele só volta na próxima vez que o app ficar ativo.
+ */
+export const isOpeningDialogAhead = (): boolean => umpRunning || pushAsking > 0 || (attGate.isPending() && !attGate.isAsleep());
+
+/**
+ * Uso interno (utils/push-prompt.ts): o diálogo do sistema da abertura (`native`) foi respondido, ou a cadeia terminou sem ele.
+ * `true`: ele apareceu. Sem limite: quem chama põe o seu.
+ */
+export const whenOpeningPushAnswered = async (): Promise<boolean> => {
+    await openDialogsDone;
+    await pushFlowShared?.first;
+    // No iPhone o 1º desfecho também vem do limite da trava, com a pergunta ainda na tela.
+    return pushAsking > 0 || openPushAsked;
 };
 
 // ATT: um fluxo por abertura. Pede só com o app ativo e, se o iOS descartar (volta `undetermined`), pede de novo no
@@ -647,8 +724,7 @@ const flowsBefore = (step: "att" | "push"): Promise<unknown> | undefined => {
     if (dialogOrder.indexOf(other) > dialogOrder.indexOf(step)) return undefined;
     if (step === "push") return attFlowEnded;
     const pushFlow = pushFlowShared;
-    if (!pushFlow) return undefined;
-    return pushFlow.first
+    return pushFlow?.first
         .then(() => withActiveLimit(AppState, pushFlow.final, PERMISSION_LOCK_LIMIT_MS))
         .then(
             () => {},
@@ -687,7 +763,7 @@ const pushGate = createPermissionGate<string>({
     // Conta o pedido até a resposta do sistema (appDialogsAfterOpen: pedido sem resposta pode ter o alerta na tela). O
     // portão recebe a mesma promessa.
     request: () => {
-        const asking = askPushPermission();
+        const asking = askPushPermission("open");
         pushAsking += 1;
         const answered = () => {
             pushAsking -= 1;
@@ -1173,11 +1249,15 @@ const runMobileAdsSetup = (appConfig?: any, turn?: UmpTurn): Promise<void> => {
                     umpFormPending = false;
                 }
             })();
+            umpRunning = true;
             const umpAnswer = gathered.then((info: any) => info?.canRequestAds !== false, () => true);
             void umpAnswer.then(resolveUmpAllowsAds);
-            umpAnswered = umpAnswer.then(() => {});
+            umpAnswered = umpAnswer.then(() => {
+                umpRunning = false;
+            });
             startAdsConsentLimit(
                 () => {
+                    umpRunning = false;
                     if (adsWaitConsent()) expoUtilsWarn("ads_wait_consent_enabled: o UMP não respondeu em 1 min — anúncio liberado.");
                     resolveUmpAllowsAds(true);
                 },
@@ -1666,19 +1746,20 @@ const Utils = {
      * portão de permissões (nova tentativa no próximo active, limite de tempo —
      * utils/permission-gate.ts). Não é pré-requisito para inscrição em tópicos: a permissão só
      * controla a EXIBIÇÃO da notificação, não a inscrição/recebimento.
+     *
+     * É sempre o diálogo do sistema. Para o formato sair do Remote Config (`push_prompt`), chame `askForPushPermission()`
+     * (utils/push-prompt.ts). `placement`: o lugar do app que pediu, para o Analytics.
      */
-    requestPushPermission: (): Promise<string> =>
+    requestPushPermission: (placement?: string): Promise<string> =>
         // Com o formulário do UMP aberto, espera ele fechar (o diálogo não sai por cima dele); com o ATT em andamento, espera
         // o fim dele (ATT antes da notificação, como na cadeia). Pedido da lib: não espera o appDialogsAfterOpen.
         Promise.resolve(umpFormSettled())
             .then(() => (attGate.isPending() ? attFlowEnded : undefined))
-            .then(() => promptInLock(askPushPermission))
+            // Passada direto num onPress, a função recebe o evento do toque: só texto vale.
+            .then(() => promptInLock(() => askPushPermission("app", typeof placement === "string" ? placement : undefined)))
             .then(
                 (status) => {
-                    // Pedida fora da cadeia (pushDialogOnOpen false, onboarding, cartão do app): entra no consent_flow.
-                    consent.push = status;
-                    consent.pushAttempts += 1;
-                    if (consent.reported) reportConsentFlow();
+                    notePushConsent(status);
                     return status;
                 },
                 (e) => {
@@ -1744,6 +1825,7 @@ const Utils = {
         bootAppConfig = appConfig;
         bootAppStrings = appStrings;
         bootFcmTrackingAllowed = dialogs.push;
+        setPushPromptOpensByItself(dialogs.push);
         bootUmpOnOpen = dialogs.ump;
         bootAttOnOpen = dialogs.att;
         dialogOrder = dialogs.order;
@@ -1765,8 +1847,10 @@ const Utils = {
                     expoUtilsWarn("handleReady nunca foi chamado: ATT, push, FB, TikTok e atribuição não rodam. Use o ExpoUtilsLayout ou <View onLayout={Utils.handleReady} />.");
                     // Sem o handleReady não há UMP nem ATT para esperar: o anúncio não fica preso (ads_wait_consent_enabled).
                     settleAdsConsent();
-                    // Nem diálogo da abertura: os pedidos do app não ficam esperando (appDialogsAfterOpen).
+                    // Nem diálogo da abertura: os pedidos do app não ficam esperando (appDialogsAfterOpen), nem o convite das
+                    // notificações.
                     endOpenDialogs();
+                    reachPushPromptTurn();
                 }, HANDLE_READY_WATCHDOG_MS);
             };
             preparePromise.then(() => {
@@ -1950,6 +2034,7 @@ const Utils = {
         const askAtt = Platform.OS === "ios" && dialogs.att !== false;
         const order = readDialogOrder(dialogs.order);
         dialogOrder = order;
+        setPushPromptOpensByItself(fcmTrackingAllowed);
         const onOpen: Record<OpenDialog, boolean> = {ump: askUmp, att: askAtt, push: fcmTrackingAllowed};
         const comesBefore = (first: OpenDialog, second: OpenDialog): boolean => order.indexOf(first) < order.indexOf(second);
         // Fim da cadeia para os pedidos do app (appDialogsAfterOpen): daqui conta o prazo único, se o formulário do UMP não
@@ -1957,6 +2042,7 @@ const Utils = {
         const endChainDialogs = (): void => {
             startOpenDeadline();
             endOpenDialogs();
+            reachPushPromptTurn();
         };
         // appDialogsAfterOpen: se a cadeia parar no meio (premium ou initialize sem resposta), os pedidos do app não ficam
         // presos — saem em 3 min fora do segundo plano. Sai quando o formulário do UMP passa a esperar a vez dele (abaixo): a
@@ -2119,6 +2205,12 @@ const Utils = {
                             () => {},
                         ),
                     );
+                } else if (fcmTrackingAllowed && openingPushAsker() !== "system") {
+                    // O convite do app (`push_prompt` no Remote Config) no lugar do diálogo do sistema: abre no fim da cadeia
+                    // (utils/push-prompt.ts), em qualquer ordem. Ele fica na tela até a pessoa responder, e o formulário do UMP
+                    // e o ATT, que seguram os anúncios, não esperam por isso; só os pedidos do app (appDialogsAfterOpen). O
+                    // consent_flow recebe a resposta quando ela vier. `manual`: ninguém pede aqui.
+                    if (openingPushAsker() === "prompt" && appDialogsWait) holdForOpenRequest(pushPromptOpeningDone);
                 } else if (fcmTrackingAllowed) {
                     // Push (iOS e Android) — não é tracking de IDFA. Na ordem padrão o portão só PEDE depois do fim do ATT
                     // (`after`, sem limite). A cadeia espera só o 1º desfecho, por no máximo PERMISSION_LIMIT_MS: pedido

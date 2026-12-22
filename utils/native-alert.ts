@@ -80,6 +80,15 @@ export function nativeAlertFor(id: string) {
 }
 
 /**
+ * Uso interno: o Alert do RN direto, sem a fila. No iPhone ele abre numa janela própria, por cima de tudo; o do Expo UI fica
+ * preso à tela raiz, e o iOS recusa o alerta com um `Modal` nela, ou o `Modal` com o alerta.
+ */
+export const showSystemAlert = (...args: AlertArgs): void => (rnAlert ?? Alert.alert).apply(Alert, args);
+
+/** Há um alerta na tela ou na fila. */
+export const isNativeAlertOpen = (): boolean => queue.length > 0;
+
+/**
  * Resposta do pedido (o botão tocado ou, no Android, o voltar/toque fora com `cancelable`): o callback roda uma vez só,
  * mesmo com toque duplo ou evento repetido.
  */

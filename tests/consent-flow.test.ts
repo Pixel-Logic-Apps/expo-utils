@@ -188,7 +188,7 @@ mock.module("../utils/i18n", () => ({getLocalizedMessages: () => ({})}));
 mock.module("../utils/hot-updater", () => ({initHotUpdater: resolved()}));
 mock.module("../utils/config-integrity", () => ({reportConfigIntegrity: resolved()}));
 mock.module("../utils/settings", () => ({mergeRemoteConfigBlocks: stub(), readRemoteConfigBlocks: stub()}));
-mock.module("../utils/AdPlacementTracker", () => ({setBlocklist: stub()}));
+mock.module("../utils/AdPlacementTracker", () => ({setBlocklist: stub(), getCurrentRoute: () => "unknown"}));
 mock.module("../utils/PremiumUtils", () => ({PremiumUtils: {getIsPremiumStatus: resolved(false)}}));
 mock.module("../utils/link-in-bio", () => ({trackLinkInBioInstall: resolved()}));
 mock.module("../utils/ad-revenue", () => ({initAdRevenue: stub()}));

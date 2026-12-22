@@ -12,7 +12,7 @@ import {generatePlacementId, isAdTypeBlocked, isPlacementBlocked} from "./AdPlac
 import {PremiumUtils} from "./PremiumUtils";
 import {logAdRevenue} from "./ad-revenue";
 import {createAdPreloader, isPastMaxWait, readAdPreloadSettings} from "./ad-preload";
-import {holdAppOpen, noteFullscreenAdClosed} from "./fullscreen-guard";
+import {beginFullscreenAd, holdAppOpen, noteFullscreenAdClosed} from "./fullscreen-guard";
 
 export type ShowRewardedOptions = {
     /**
@@ -260,6 +260,7 @@ const LoadAdsManager: LoadAdsManagerType = {
     // Contrato: NUNCA pendura nem lança — resolve true quando o fluxo do app deve seguir
     // (fechou o ad / premium / ads off / bloqueado / sem unitId / passou da espera máxima) e false em erro de ad.
     showInterstitial: async (unitId?: string, tag?: string): Promise<boolean> => {
+        const endAd = beginFullscreenAd();
         let waited = false;
         try {
             const request = await resolveAdRequest("interstitial", unitId, tag);
@@ -279,10 +280,12 @@ const LoadAdsManager: LoadAdsManagerType = {
             expoUtilsWarn("showInterstitial:", e);
             return false;
         } finally {
+            endAd();
             if (waited) releasedAt.interstitial = 0;
         }
     },
     showRewarded: async (unitId?: string, tag?: string, {maxWaitMs = 0, untilClosed = false}: ShowRewardedOptions = {}): Promise<boolean> => {
+        const endAd = beginFullscreenAd();
         let waited = false;
         try {
             const request = await resolveAdRequest("rewarded", unitId, tag);
@@ -354,6 +357,7 @@ const LoadAdsManager: LoadAdsManagerType = {
             expoUtilsWarn("showRewarded:", e);
             return false;
         } finally {
+            endAd();
             if (waited) releasedAt.rewarded = 0;
         }
     },

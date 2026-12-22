@@ -23,9 +23,10 @@ const preloader = createAdPreloader("appopen", (unitId) => AppOpenAd.createForAd
 const LOADING_LIMIT_MS = 60_000; // carregando sem `ad_load_max_wait_seconds`
 const NOT_OPENED_LIMIT_MS = 5_000; // mandou mostrar e ele não abriu
 const ON_SCREEN_LIMIT_MS = 3 * 60_000; // na tela
-let showing: {since: number; limitMs: number} | null = null;
-const markShowing = (limitMs: number) => {
-    showing = {since: Date.now(), limitMs};
+const NEVER_CLOSED_LIMIT_MS = 10 * 60_000; // aberto sem o aviso de que fechou (isAppOpenUp)
+let showing: {since: number; limitMs: number; opened: boolean} | null = null;
+const markShowing = (limitMs: number, opened = false) => {
+    showing = {since: Date.now(), limitMs, opened};
 };
 
 // Sem anúncio desta vez: o próximo pode sair já.
@@ -68,7 +69,7 @@ const presentAppOpen = (appOpenAd: AppOpenAd, placementId: string, {onOpened, on
     };
     markShowing(NOT_OPENED_LIMIT_MS);
     appOpenAd.addAdEventListener(AdEventType.OPENED, () => {
-        markShowing(ON_SCREEN_LIMIT_MS);
+        markShowing(ON_SCREEN_LIMIT_MS, true);
         onOpened?.();
     });
     appOpenAd.addAdEventListener(AdEventType.CLOSED, () => {
@@ -390,6 +391,12 @@ export const startLaunchAppOpen = (launch: LaunchAppOpen): Promise<void> | null 
 };
 
 // ─── Leituras para o app não abrir uma folha ou um diálogo dele junto com o anúncio ───
+
+/** Uso interno (utils/push-prompt.ts): um app open abriu e ainda não avisou que fechou. Carregando, não conta. */
+export const isAppOpenUp = (): boolean => {
+    const age = showing?.opened ? Date.now() - showing.since : -1;
+    return age >= 0 && age < NEVER_CLOSED_LIMIT_MS;
+};
 
 /**
  * Há um app open na tela ou a caminho dela: `true` de quando a lib decide mostrar (na abertura ou na volta ao app, com ele
