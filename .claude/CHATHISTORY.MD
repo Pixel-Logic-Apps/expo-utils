@@ -3449,3 +3449,45 @@ Consulta Bolsa Família (Bruno): a revisão do código do app achou quatro defei
 ### Atenção
 - Muda para todo app: o alerta do app aberto passa a mostrar o título da notificação, no lugar de "Nova Mensagem". O "Ver" só aparece em app que chama `onPushOpened`.
 - Só JavaScript: pode ir por OTA nos apps que já estão na 1.5.x.
+
+## 2026-12-22 — 1.5.16 publicada: o pedido de notificação vira componente, com formato pelo Remote Config (versão, etiqueta e push)
+
+### Pedido
+Guia Pé De Meia (Bruno): no lugar do diálogo do sistema, um convite próprio que possa voltar a cada entrada no app, com várias formas (aviso dentro do app, folha de baixo, tela inteira, diálogo, diálogo só texto igual ao do sistema), imagem, tempo e limite do "Agora não", tudo pelo Remote Config, e com o diálogo normal ainda disponível, como o `review_type` faz com a avaliação. E Analytics: quem tocou, onde, em quanto tempo, depois de quanto e em que tela.
+
+### Causas
+- O Android só mostra a pergunta dele 2 vezes, e o iPhone, 1: pedida direto na abertura, quem recusa não é perguntado de novo.
+- O convite estava escrito dentro do Guia; os outros apps teriam que copiar.
+
+### Ações
+- `utils/push-prompt.ts` (quando aparece e o que o botão faz), `push-prompt-config.ts` (regras do `push_prompt`), `push-prompt-view.ts` (textos em 12 línguas e cores), `push-prompt-modal.tsx` (os cinco formatos), `push-prompt-analytics.ts` e `push-status.ts` (leitura única da permissão). Quem desenha é um slot dentro do `AskForReviewOverlay`: app nenhum ganha linha nova.
+- Novas: `askForPushPermission`, `enablePushNotifications`, `getPushPermission`, `setPushPromptDefaults` (ou a prop `pushPrompt` do `ExpoUtilsLayout`), `whenPushPromptSettled`, `onPushPromptSettled`, `openPushSettings`, `hidePushPrompt`, `showPushPromptPreview`, `noteAppExit`.
+- `utils/app-exit.ts`: a volta de um link, da loja, dos ajustes ou de uma compra que o app abriu não conta como entrada.
+- Revisão independente antes de publicar, em três rodadas: 15 achados, depois 6 e 4 casos raros, todos corrigidos e com teste. Os que valem lembrar:
+  - A cadeia da abertura não espera mais o convite: com a notificação antes do UMP no `dialogOrder`, os anúncios esperavam a pessoa responder.
+  - Se a pergunta do sistema apareceu é lido da permissão de antes, e não do tempo: recusa em menos de 1,5 s abria os ajustes na cara.
+  - Os segundos contam só com o convite à vista: com um intersticial por cima, o "Agora não" sumia sem ninguém ver.
+  - No iPhone ele é uma camada na janela (`FullWindowOverlay`), e o `dialog-text` é o Alert do React Native, que tem janela própria: preso à tela raiz, o iOS recusava o alerta ou o promo.
+  - Botão do `@expo/ui` (SwiftUI) fora de um view controller some com o `expo-modules-core` antes do 58.2.0: na camada do convite, o vidro só entra com essa versão no binário (`GlassButton detached`).
+  - Chamado pelo app no meio da abertura, o convite também espera o formulário do UMP, o ATT e a pergunta de notificação (`isOpeningDialogAhead`), com um limite só de 3 min para todos.
+  - O aviso de anúncio fechado pode se perder: no Android, app ativo por 5 s já quer dizer que ele saiu; no iPhone, passados 3 min, o convite daquela entrada não abre.
+- Achados na tela do iPhone (simulador, iOS 27.2), também corrigidos:
+  - Nessa camada o SwiftUI desenha e recebe o toque, mas fica fora da lista de elementos: o leitor de tela lia o texto do convite e não chegava nos botões. Quem responde por eles agora é uma View em volta.
+  - A camada fica por cima também do anúncio de tela cheia: um intersticial que abria com o convite na tela ficava coberto por ele. Agora o convite some enquanto o anúncio está aberto e volta quando ele fecha (no Android o anúncio já cobre).
+  - `hidePushPrompt()` com o `dialog-text` do iPhone dava o convite por fechado com o alerta ainda na tela, e o toque nele não fazia nada. O alerta só a pessoa fecha: até lá ele vale.
+- Versão 1.5.16, etiqueta anotada `v1.5.16`, push da main e da etiqueta.
+
+### Verificação
+- 53 arquivos de teste, 973 testes, 0 falha. Tipos da lib, do Guia (SDK 58) e de um app com SDK 57.
+- Android 16 (emulador), dentro do Guia: os cinco formatos no claro e no escuro, as opções, o tempo do "Agora não", gestos, letra grande, 12 línguas, a permissão de verdade (ativar, 1ª e 2ª recusa, ajustes e volta), o intersticial da entrada antes do convite, aberto por link e a volta da loja. Nenhuma queda. O `dialog-text` ficou a 1 ou 2 px do diálogo do sistema. As opções, os gestos, o escuro, a letra grande e as línguas foram vistos antes dos três acertos do iPhone, que não mudam nada no Android; o resto, com a versão publicada.
+- Android 10 (emulador): sem pergunta do sistema, o convite só aparece para quem desligou as notificações nos ajustes, e o botão leva lá.
+- iPhone (simulador, iOS 27.2), dentro do Guia: os cinco formatos no claro e no escuro, as opções, o convite depois do ATT, por cima de outra janela, com um anúncio de teste que abre com ele na tela, ativar, recusar e reabrir.
+- Eventos lidos no log do Firebase do emulador, com os parâmetros.
+- Não testado: celular de verdade com esta versão, leitor de tela ligado, iPhone antes do iOS 26 e a tela "Notificações" dos Ajustes do iPhone (o simulador não tem; o endereço é o `UIApplicationOpenNotificationSettingsURLString` da Apple, e o log mostra o pedido chegando com o app certo).
+
+### Atenção
+- Sem `push_prompt` no Remote Config e sem `setPushPromptDefaults`, a abertura é a de sempre. O que muda para todo app: o evento `push_prompt_result` (quando a pergunta do sistema aparece) e a user property `push_status`.
+- Nenhum anúncio espera pelo convite: é ele que espera a tela cheia da entrada.
+- iPhone: a Apple já recusou app nosso por botão "Permitir" e saída que adia na tela antes do pedido (P-001). O botão padrão é "Continuar"; o "Agora não" continua ligado, e `not_now_enabled: false` com `dismissible: false` tiram as saídas.
+- O sino (`assets/push-bell.png`) é imagem nova: em OTA vai junto do pacote do Hot Updater.
+- Só JavaScript: pode ir por OTA nos apps que já estão na 1.5.x.
