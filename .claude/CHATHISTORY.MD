@@ -3492,3 +3492,40 @@ Guia Pé De Meia (Bruno): no lugar do diálogo do sistema, um convite próprio q
 - O sino (`assets/push-bell.png`) é imagem nova: em OTA vai junto do pacote do Hot Updater.
 - Só JavaScript: pode ir por OTA nos apps que já estão na 1.5.x.
 - GA4: os campos do convite precisam de registro em cada propriedade (lista em `docs/ANALYTICS-EVENTS.md`; faltavam nela `since_open_s` e `since_entry_s`). Feito em 22/12 na `apps-38b26` (Guia, Loterias e eleição), pelo painel; o roteiro é o `tools/ga4-cria.mjs` da pasta `~/Downloads/claude/tres-apps-110/guia`.
+
+## 2026-12-23 — 1.16.0 publicada: o convite de notificação com os botões do sistema, posição, vidro e blur (versão, etiqueta e push)
+
+### Pedido
+Guia Pé De Meia (Bruno), vendo os formatos no celular e no PDF: escolher a posição do diálogo (o do Xiaomi dele abre embaixo); "dialog-text no iOS tá longe de parecer nativo e vc deve possibilitar fundo blur android e iOS e glass no iOS"; "Os botões precisam ser do nativo tb principalmente no iOS". No fim: "Ficou perfeito deixe isso salvo na documentação do expo utils faça um bump de 1.16".
+
+### Causas
+- O `dialog-text` desenhado do iPhone tinha cor cheia no lugar do vidro, botões desenhados e cores aproximadas, sem medir contra o alerta de verdade.
+- Botão do sistema só existia no iPhone com iOS 26 em diante, na folha, na tela cheia e no cartão. No aviso, no só texto, no X e em todo o Android eram desenhados em React Native.
+
+### Ações
+- `utils/prompt-button.{ios,android}.tsx`: os dois botões e o X do sistema, em todos os formatos (SwiftUI e Material 3, pelo `@expo/ui`).
+- `utils/blur-surface.tsx`: `background_effect` (`none`, `blur`, `glass`) e `overlay_blur`. No iPhone, as views do `expo-glass-effect` e do `expo-blur`, chamadas pelo nome: app sem o pacote continua montando. No Android, o `BlurBehind` em volta das telas, que o `ExpoUtilsLayout` e o molde já põem.
+- `position` também nos diálogos (`center`, `bottom`, `top`, `auto`).
+- `dialog-text` do iPhone redesenhado contra o alerta de verdade do iOS 26.0 e do 27.2, medido por foto. Sem opção que o alerta não tem, continua sendo o próprio alerta.
+- `utils/expo-core.ts`: a versão do `expo-modules-core` do binário, usada também pelo `GlassButton`.
+- Dois revisores independentes. Os achados que valem lembrar:
+  - **iPhone:** o Expo esconde do React Native o toque que começa num controle do SwiftUI. Arrastar a folha a partir do "Continuar" contava como toque, e isso gasta a única pergunta de permissão do iPhone. Os botões ficam dentro de uma rolagem do próprio iOS: quando ela anda, o iOS solta o botão, e a folha anda junto.
+  - **iPhone:** essa rolagem com folga só de um lado saía do lugar quando os botões encolhiam (o "Agora não" some em 5 s). Com folga dos dois lados, não.
+  - **Android:** o botão do Material ficava com o gesto inteiro, e a folha não fechava arrastando a partir dele. Quem recebe o dedo é uma camada transparente por cima, com a onda do Android. Ela não pode ser `focusable`, senão o TalkBack para nela, que não tem nome.
+  - **Binário antigo:** no iPhone, até o Expo 58.0 o botão do SwiftUI não aparece no `FullWindowOverlay`, e até o 58.1.3 (`expo-modules-core` 58.2.2) falta o conserto do Expo que solta o botão quando a rolagem anda; no Android antes do 58.1, o do `@expo/ui` podia derrubar o app e perdia o toque. Nesses, os botões continuam desenhados, com as mesmas medidas.
+  - **Android:** `opacity` ou corte numa view acima do vidro ou do blur apaga o efeito: quem aparece aos poucos é o conteúdo.
+- O alerta do iPhone não atualiza com ele aberto: a contagem do "Agora não" só anda no desenhado.
+- Documentação: "Receitas" no README (cada aparência com o valor pronto do `push_prompt`), a nota do convite no `AGENTS.md` e a seção 5.4.2 do guia de atualização.
+- Versão 1.16.0, etiqueta anotada `v1.16.0`, push da main e da etiqueta. O número é o que o Bruno pediu: da 1.5.16 vai direto para a 1.16.0, sem versões no meio.
+
+### Verificação
+- 54 arquivos de teste, 988 testes, 0 falha. Tipos da lib dentro do Guia (SDK 58) e contra o `@expo/ui` 57.0.0 e 57.0.26. Cada receita do README conferida no `resolvePushPrompt`.
+- iPhone (simulador, iOS 26.0 e 27.2) e Android (emulador, 16 e 10), dentro do Guia: cada formato no claro, no escuro, com vidro, com blur, com cor escolhida e com letra grande; toque e arrasto em cada botão; botão travado; TalkBack; e um pacote que finge ser binário antigo. Nenhuma queda. iPad e tablet: só o desenho.
+- Não testado: celular de verdade, Android 7 a 9 e 11 a 15, iPhone antes do iOS 26, VoiceOver, outro app.
+
+### Atenção
+- App com `_layout` próprio, sem `ExpoUtilsLayout`: põe `<BlurBehind>` em volta do `<Stack>`, senão o blur do Android fica na cor cheia.
+- Muda sem ninguém configurar nada: os botões do convite passam a ser os do sistema, e o `dialog-text` do iPhone com opção ligada passa a ser de vidro.
+- Só JavaScript: pode ir por OTA. Em binário de antes do Expo 58.1.4 (iPhone) ou do 58.1 (Android) os botões continuam desenhados.
+- A imagem vai de ponta a ponta no `fullscreen` e no `dialog`; no `bottomsheet` entra com margem. O mais perto da folha do app do Bolsa Família (solta das beiras, com o desenho até a beira) é o `dialog` com `position: bottom`.
+- As fotos de cada aparência ficam fora daqui, porque o repositório é público: `convites-notificacao-2312-botoes.pdf`, na pasta `~/Downloads/claude`.
