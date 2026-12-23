@@ -910,6 +910,48 @@ describe("a tela refeita", () => {
         expect(app.shown.length).toBe(2);
     });
 
+    test("a tela nova demora a montar na volta: ele espera por ela, até 4 s, e não prende ninguém", async () => {
+        for (const [slowMs, shows] of [
+            [600, 2],
+            [3000, 2],
+            [6000, 1],
+        ]) {
+            const app = openApp();
+            await app.clock.advance(OPENING_MS);
+            await app.press("not_now");
+            app.leave();
+            app.unmount();
+            await app.clock.advance(5000);
+            app.back();
+            await app.clock.advance(slowMs);
+            app.mount();
+            await app.clock.advance(6000);
+            expect(app.shown.length).toBe(shows);
+            if (shows === 2) await app.press("not_now");
+            expect(app.prompt.isPushPromptPending()).toBe(false);
+            app.leave();
+            await app.clock.advance(5000);
+            app.back();
+            await app.clock.advance(1000);
+            expect(app.shown.length).toBe(shows + 1);
+        }
+    });
+
+    test("Voltar do Android antes da vez dele na abertura: quem pergunta continua sendo o convite, e não o sistema", async () => {
+        const app = openApp({turn: false});
+        expect(app.config.openingPushAsker()).toBe("prompt");
+        app.leave();
+        app.unmount();
+        expect(app.config.openingPushAsker()).toBe("prompt");
+        app.config.reachPushPromptTurn();
+        await app.clock.advance(5000);
+        app.mount();
+        app.back();
+        await app.clock.advance(1000);
+        expect(app.shown.length).toBe(1);
+        expect(app.system.asked).toBe(0);
+    });
+
     test("dois slots montados: só o 1º desenha, e o 2º assume quando ele sai", async () => {
         const app = openApp();
         app.prompt.addPushPromptHost("outro");

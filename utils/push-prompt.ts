@@ -104,6 +104,8 @@ const ANSWER_LIMIT_MS = 180_000;
 const POLL_MS = 250;
 /** O anúncio da entrada vem antes. Ainda carregando depois disto, o convite não espera mais por ele. */
 const AD_LOAD_LIMIT_MS = 4000;
+/** A tela refeita (Voltar do Android, letra do celular trocada) ainda está montando, e o slot vem com ela. */
+const SLOT_LIMIT_MS = 4000;
 /**
  * O aviso de que a tela cheia fechou pode se perder. Só conta com o app ativo: no Android o anúncio na tela já o tira de ativo;
  * no iPhone, não, e lá ele ainda pode estar na frente.
@@ -205,7 +207,6 @@ export const addPushPromptHost = (id: string): (() => void) => {
     return () => {
         const index = hosts.indexOf(id);
         if (index >= 0) hosts.splice(index, 1);
-        setPushPromptHosted(canDraw());
         notifyHosts();
     };
 };
@@ -669,6 +670,7 @@ async function showIfWanted(entry: Entry, turn: () => Promise<void>): Promise<vo
             await waitForActive(AppState);
             await entryTurn();
         }
+        for (let ms = 0; !canDraw() && !broken && ms < SLOT_LIMIT_MS; ms += POLL_MS) await pause(POLL_MS);
         if (!(await screenFree())) return;
         // Ligadas enquanto esperava (nos ajustes, num botão do app), ou o Remote Config mudou.
         now = await wanted();

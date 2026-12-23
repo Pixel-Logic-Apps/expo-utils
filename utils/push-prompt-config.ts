@@ -255,7 +255,8 @@ export const onPushPromptTurnedOn = (listener: () => void): void => {
 export const currentPushPrompt = (call?: PushPromptConfig): PushPromptSettings =>
     resolvePushPrompt([call, remotePushPrompt(), appDefaults], {opensByItself});
 
-// Há um slot montado (utils/push-prompt-modal.tsx) para desenhar o convite.
+// Já houve nesta sessão um slot montado (utils/push-prompt-modal.tsx) para desenhar o convite. Continua valendo quando ele sai
+// com a tela: no Voltar do Android ela volta depois, e a pergunta do sistema não pode sair no lugar do convite.
 let hosted = false;
 export const setPushPromptHosted = (value: boolean): void => {
     hosted = value;
