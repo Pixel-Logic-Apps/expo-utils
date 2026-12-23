@@ -23,6 +23,10 @@ const HotUpdaterV0 = {
     },
 };
 mock.module("@hot-updater/react-native", () => ({HotUpdater: HotUpdaterV0}));
+const storage = new Map<string, string>();
+mock.module("@react-native-async-storage/async-storage", () => ({
+    default: {getItem: async (key: string) => storage.get(key) ?? null, setItem: async (key: string, value: string) => void storage.set(key, value)},
+}));
 mock.module("../utils/Utils", () => ({
     expoUtilsWarn: (...args: any[]) => warns.push(args),
     expoUtilsLog: () => {},

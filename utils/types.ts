@@ -789,6 +789,20 @@ export interface RemoteConfigUtilsType {
      */
     resume_config?: ResumeConfig;
     /**
+     * A tela de debug, que abre com 5 toques na versão do app e a senha. Desligada, os toques não fazem nada.
+     * @section Remote Config
+     * @label Tela de debug
+     * @default ligada
+     */
+    debug_screen_enabled?: boolean;
+    /**
+     * Troca a senha da tela de debug: md5("expo-utils:" + senha), em 32 caracteres. Nunca a senha escrita.
+     * @section Remote Config
+     * @label Senha da tela de debug (md5)
+     * @default a senha padrão da lib
+     */
+    debug_screen_password_md5?: string;
+    /**
      * Abaixo desta versão o app pede para atualizar.
      * @section Loja e versão
      * @label Versão mínima

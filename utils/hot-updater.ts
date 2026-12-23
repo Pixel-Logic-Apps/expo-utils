@@ -1,3 +1,4 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import {HotUpdater} from "@hot-updater/react-native";
 import {expoUtilsLog, expoUtilsWarn} from "./Utils";
 
@@ -75,10 +76,29 @@ function v1ConfigProblem(baseURL: string, apiKey?: string): string | null {
     return null;
 }
 
+const MESSAGES_KEY = "@expo_utils_ota_messages";
+const MAX_MESSAGES = 10;
+
+const readMessages = async (): Promise<Record<string, string>> => JSON.parse((await AsyncStorage.getItem(MESSAGES_KEY)) || "{}");
+
+/**
+ * O texto do deploy (`-m`) só vem quando o servidor oferece o pacote. Guardado, a tela de debug mostra o do pacote que está
+ * rodando, também depois de o servidor passar a oferecer outro.
+ */
+async function keepMessage(id?: string, message?: string | null): Promise<void> {
+    if (!id || !message) return;
+    const last = Object.entries({...(await readMessages()), [id]: message}).slice(-MAX_MESSAGES);
+    await AsyncStorage.setItem(MESSAGES_KEY, JSON.stringify(Object.fromEntries(last)));
+}
+
+/** Uso interno (utils/debug-report.ts): a mensagem do deploy de um pacote que o servidor já ofereceu a este aparelho. */
+export const readOtaMessage = async (id: string): Promise<string | null> => (await readMessages())[id] ?? null;
+
 async function checkAndApply(updater: any, beforeReload?: () => Promise<unknown>): Promise<void> {
     const update = await updater.checkForUpdate({updateStrategy: "appVersion"});
     if (!update) return;
-    expoUtilsLog("[expo-utils] OTA:", update.status ?? "UPDATE", update.id ?? "", update.transitionKind ?? "");
+    expoUtilsLog("[expo-utils] OTA:", update.status ?? "UPDATE", update.id ?? "", update.transitionKind ?? "", update.message ?? "");
+    keepMessage(update.id, update.message).catch(() => {});
     // USE_BUILTIN (v1): o updateBundle() apaga na hora os pacotes baixados e o app volta ao embutido no
     // próximo início; no boot isso é aceitável.
     const download = Promise.resolve(update.updateBundle());

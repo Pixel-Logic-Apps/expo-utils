@@ -50,24 +50,24 @@ const store = async (value: Stored): Promise<void> => {
 /** AuthorizationStatus do RNFB: -1 ainda não perguntou (só no iPhone), 0 desligada, 1 ou mais ligada. */
 const fromFirebase = (status: number): PushPermission => (status > 0 ? "granted" : status < 0 ? "can_ask" : "blocked");
 
-/** Lê a permissão sem pedir nada. `null`: não deu para ler (só antes do Android 13). Nunca lança nem fica pendurada. */
-export async function getPushPermission(): Promise<PushPermission | null> {
+/** `note`: guarda o que mudou desde a última leitura. */
+async function readPermission(note: (value: Stored) => Promise<void>): Promise<PushPermission | null> {
     const last = await readStored();
     try {
         if (androidAsksForPush()) {
             // A permissão é a chave do app nos ajustes. O Firebase responderia o mesmo, mas na fila do token, que espera a internet.
             if (!(await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS))) {
                 // Desligada nos ajustes depois de ligada: o sistema volta a perguntar.
-                if (last === null || last === "granted") await store("can_ask");
+                if (last === null || last === "granted") await note("can_ask");
                 return last === "blocked" ? "blocked" : "can_ask";
             }
-            if (last !== "granted") await store("granted");
+            if (last !== "granted") await note("granted");
             return "granted";
         }
         const status = await withTimeout(Promise.resolve(hasPermission(getMessaging(getApp()))), READ_LIMIT_MS);
         if (status !== TIMED_OUT) {
             const permission = fromFirebase(Number(status));
-            if (last !== permission) await store(permission);
+            if (last !== permission) await note(permission);
             return permission;
         }
     } catch {}
@@ -75,6 +75,14 @@ export async function getPushPermission(): Promise<PushPermission | null> {
     // No iPhone, pedir sem saber não atrapalha: já respondido, o alerta não aparece.
     return Platform.OS === "ios" ? "can_ask" : null;
 }
+
+/** Lê a permissão sem pedir nada. `null`: não deu para ler (só antes do Android 13). Nunca lança nem fica pendurada. */
+export async function getPushPermission(): Promise<PushPermission | null> {
+    return readPermission(store);
+}
+
+/** Uso interno (utils/debug-report.ts): a mesma leitura, sem guardar nem contar ao Analytics o que mudou. */
+export const peekPushPermission = (): Promise<PushPermission | null> => readPermission(async () => {});
 
 /**
  * O que um pedido ao sistema devolveu, em quanto tempo, e se o app saiu de `active` durante ele. `before`: a permissão lida

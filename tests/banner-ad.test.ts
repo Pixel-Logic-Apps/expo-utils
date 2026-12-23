@@ -113,6 +113,9 @@ describe("sem prop e sem chave = o banner de sempre", () => {
             unitId: "ca-app-pub-1/banner",
             onAdLoaded: expect.any(Function),
             onAdFailedToLoad: expect.any(Function),
+            // Só avisam o JavaScript, para a tela de debug: o nativo recebe o mesmo.
+            onAdImpression: expect.any(Function),
+            onAdClicked: expect.any(Function),
             onPaid: expect.any(Function),
         });
         expect(JSON.stringify(props.requestOptions)).toBe('{"networkExtras":{"collapsible":"bottom"}}'); // é o texto que vai ao nativo

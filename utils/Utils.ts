@@ -24,7 +24,7 @@ export function expoUtilsWarn(...args: any[]) {
     if (!(global as any).disableExpoUtilsWarnings) {
         // eslint-disable-next-line no-console
         console.warn(...args);
-    }
+    } else debugLog("warn", ...args);
     reportWarnEvent(args);
 }
 
@@ -33,10 +33,11 @@ export function expoUtilsLog(...args: any[]) {
     if (!(global as any).disableExpoUtilsLogs) {
         // eslint-disable-next-line no-console
         console.log(...args);
-    }
+    } else debugLog("log", ...args);
 }
 
 import {AppConfig, AppStrings, OpenDialog, PrepareOptions, RemoteConfigUtilsType} from "./types";
+import {debugLog, openDebugScreen} from "./debug-log";
 import {getLocalizedMessages} from "./i18n";
 import {getLocales} from "expo-localization";
 const safeGetLocales = (): Array<{languageCode?: string | null; regionCode?: string | null}> => {
@@ -59,7 +60,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import {Alert, AppState, Platform, Linking, LogBox, DevSettings, NativeModules, PermissionsAndroid} from "react-native";
 import {registerDevMenuItems} from "expo-dev-menu";
 import {initHotUpdater as runHotUpdater, type InitHotUpdaterOptions} from "./hot-updater";
-import mobileAds, {AdsConsent, AdsConsentDebugGeography} from "react-native-google-mobile-ads";
+import mobileAds, {AdsConsent, AdsConsentDebugGeography, type AdapterStatus} from "react-native-google-mobile-ads";
 import {reportConfigIntegrity} from "./config-integrity";
 import {mergeRemoteConfigBlocks, readRemoteConfigBlocks, type RemoteConfigSource} from "./settings";
 import {setBlocklist} from "./AdPlacementTracker";
@@ -851,6 +852,8 @@ let mobileAdsSetupPromise: Promise<void> | null = null;
 // O initialize da sessão terminou (UMP liberou). Sem ele, anúncio religado pelo Remote Config na volta ao app fica para a
 // próxima abertura: religar aqui pediria anúncio sem o consentimento do UMP.
 let mobileAdsReady = false;
+/** O que o initialize respondeu: cada rede de mediação, pronta ou não. */
+let adapterStatuses: AdapterStatus[] = [];
 // App open na abertura (appOpenOnLaunch): em andamento, segura o setAppIsReady. null: não há nesta abertura.
 let launchAppOpen: Promise<void> | null = null;
 // O initialize que o app open da abertura já chamou, antes da cadeia: ela espera o mesmo em vez de chamar outro.
@@ -1011,6 +1014,16 @@ const applyRemoteConfig = (next: ConfigSnapshot) => {
     expoUtilsLog("[expo-utils] Remote Config novo aplicado na saída do app.");
 };
 
+/** Uso interno (utils/debug-report.ts): o que só este arquivo sabe da sessão. */
+export const getSessionState = () => ({
+    consent: umpOutcome,
+    adsReady: mobileAdsReady,
+    adapters: adapterStatuses,
+    configSource: remoteConfigSource,
+    /** `null`: a loja não foi consultada nesta abertura. */
+    storeVersion: storeLookupPromise,
+});
+
 let resumeConfigStarted = false;
 // Versão da config da sessão: sobe a cada Remote Config novo aplicado na saída do app (useConfigVersion).
 let configVersion = 0;
@@ -1081,6 +1094,7 @@ const runPrepare = async (appConfig?: any, appStrings?: AppStrings): Promise<voi
                 // Modal de retenção com dados falsos (sem RevenueCat). Fica nesta MESMA lista: cada
                 // registerDevMenuItems troca o mapa inteiro de callbacks (expo-dev-menu/build/DevMenu.js).
                 {name: "Simular trial cancelado", callback: () => { showRetentionPreview(); }},
+                {name: "Tela de debug", callback: () => { openDebugScreen(); }},
                 {name: "Reload", callback: async () => { DevSettings.reload(); }},
             ]);
         }
@@ -1286,6 +1300,7 @@ const runMobileAdsSetup = (appConfig?: any, turn?: UmpTurn): Promise<void> => {
 
             const statuses = await (launchAdsInit ?? mobileAds().initialize());
             mobileAdsReady = true;
+            adapterStatuses = statuses || [];
             expoUtilsLog(
                 "[expo-utils] mobileAds().initialize():",
                 (statuses || [])

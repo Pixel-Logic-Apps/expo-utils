@@ -3,6 +3,7 @@ import {BannerAd, BannerAdSize, TestIds} from "react-native-google-mobile-ads";
 import Utils, {expoUtilsLog, whenAdsConsentReady} from "./Utils";
 import {PremiumUtils} from "./PremiumUtils";
 import {logAdRevenue} from "./ad-revenue";
+import {noteAd} from "./debug-ads";
 import {BannerSlot} from "./banner-slot";
 
 /**
@@ -26,10 +27,21 @@ const SafeBanner = memo(({unitId}: {unitId: string | undefined}) => {
             <BannerAd
                 unitId={__DEV__ ? TestIds.BANNER : unitId!}
                 size={BannerAdSize.ANCHORED_ADAPTIVE_BANNER}
-                onAdLoaded={() => setStatus("aberto")}
-                onAdFailedToLoad={() => setStatus((s) => (s === "aberto" ? s : "falhou"))}
+                onAdLoaded={(data) => {
+                    setStatus("aberto");
+                    noteAd("banner", unitId, {type: "loaded", data});
+                }}
+                onAdFailedToLoad={(error) => {
+                    setStatus((s) => (s === "aberto" ? s : "falhou"));
+                    noteAd("banner", unitId, {type: "error", error});
+                }}
+                onAdImpression={() => noteAd("banner", unitId, {type: "impression"})}
+                onAdClicked={() => noteAd("banner", unitId, {type: "clicked"})}
                 // ILRD: receita da impressão (valor/moeda/precisão) — ver utils/ad-revenue.ts.
-                onPaid={(e) => logAdRevenue("banner", "safe-banner", e)}
+                onPaid={(e) => {
+                    logAdRevenue("banner", "safe-banner", e);
+                    noteAd("banner", unitId, {type: "paid", data: e});
+                }}
             />
         </BannerSlot>
     );

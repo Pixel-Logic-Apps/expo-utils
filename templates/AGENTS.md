@@ -346,5 +346,11 @@ reimplementa nada disso.
 - Pedir notificação: `askForPushPermission({placement})`, e não um convite próprio nem o `requestPermission` do RNFB. O
   formato (diálogo do sistema, folha, tela cheia, aviso…), os textos e a frequência saem do `push_prompt` no Remote Config.
   Botão "Ativar" que o app já desenha: `enablePushNotifications({placement})`.
+- **Tela de debug, em todo app:** a versão aparece numa tela do app (Mais, Ajustes ou Sobre) e 5 toques nela e a senha
+  (a mesma em todo app, já na lib) abrem o debug, com tudo dentro e um botão que exporta. Texto do React Native: `<VersionLabel />`. Compose: `clickable(debugTap,
+  {indication: false})`. SwiftUI: `onTapGesture(debugTap)`. Dado próprio que ajuda a achar defeito: `addDebugSection`.
+  Investigando um defeito, comece por ela: o arquivo exportado traz versão, OTA, Remote Config, anúncios e o log. Ao enviar
+  para a Apple, explique a tela nas notas da revisão (regra 2.5.19: nada escondido no app). A senha não vai escrita em lugar nenhum; nas notas
+  da revisão, só com o OK do dono do app.
 - Aviso que abre uma tela: `onPushOpened(abrir, podeAbrir)` do `expo-utils`, depois do app pronto.
   Com `podeAbrir`, o alerta do app aberto ganha "Ver" e "Fechar".

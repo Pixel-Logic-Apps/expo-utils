@@ -1,6 +1,14 @@
 # Plano do log do app como padrão do expo-utils
 
-Data: 06/10/2026. Status: **proposta**, sem ok para codar. Nada foi implementado nem testado no aparelho. O que foi conferido e o que não foi está na [seção 12](#12-o-que-foi-verificado-e-o-que-não-foi).
+Data: 06/10/2026. Status: **feito na 1.17.0 (23/12/2026), com outro desenho**: a [tela de debug](../README.md#-tela-de-debug-1170), que abre com 5 toques na versão do app. O texto abaixo é o plano de outubro, guardado pelas contas e pelos motivos.
+
+O que mudou em relação ao plano:
+
+- **Abrir:** toque na versão, uma linha no app. Sem gesto na tela inteira, sem push e sem camada nativa.
+- **Senha:** só o md5 no código, como na seção 8, e `debug_screen_password_md5` no Remote Config troca. É a senha curta que a seção 8 pedia para não reaproveitar: foi o que o dono escolheu, em 23/12/2026. Chaves e tokens saem ocultos também para quem entra.
+- **Mais que o log:** os dados do app, do OTA, dos anúncios, do Remote Config e do que está guardado, e tudo sai num arquivo.
+- **Disco:** só as últimas 200 linhas, quando um erro de JavaScript fecha o app.
+- **Ficou de fora:** log nativo do AdMob e do iPhone (nível 3 da seção 9).
 
 ## Em português simples
 

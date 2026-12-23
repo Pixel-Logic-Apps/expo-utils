@@ -126,6 +126,25 @@ em SDK de terceiro, leia o fonte de verdade (os `Pods/` e AARs dos apps locais),
   `ExpoUtilsLayout` e o molde ja poem), e `opacity` ou corte numa view acima do efeito apaga o efeito. Cada aparencia com o
   valor pronto do `push_prompt`: "Receitas", no README, "Pedido de notificacao".
   Testes: `tests/push-prompt*.test.ts`, `tests/prompt-button.test.ts` e a parte 9 do `tests/dialog-order.test.ts`.
+- **Tela de debug (1.17.0)**: 5 toques na versao do app (`debugTap`, `VersionLabel`) e a senha, com tudo dentro e
+  exportar num arquivo so. Regra geral do Bruno, 23/12/2026: todo app tem, com a mesma senha. `utils/debug-log.ts` (folha: a
+  fila, os toques e a senha),
+  `utils/debug-text.ts` (folha: o que e segredo, valor em texto e o arquivo), `utils/debug-capture.ts` (escuta console,
+  erros, `fetch`, Analytics e anuncios), `utils/debug-ads.ts`, `utils/debug-report.ts` (le os dados) e
+  `utils/debug-screen.tsx` (slot montado pelo `AskForReviewOverlay`). O que manter:
+  - **So olha.** Leitura nova no `debug-report` nao pede permissao, nao inicia SDK e nao busca config. Escuta nova passa os
+    mesmos argumentos e devolve o mesmo resultado, e o erro dela nunca chega ao app. Nada muda, pede ou atrasa anuncio.
+  - **A senha nunca vai escrita** em codigo, teste, documento, commit ou print: so o md5 (`PASSWORD_MD5`). Ela segura
+    curioso, nao segredo (curta, com o hash num repo publico).
+  - **Segredo novo** (chave, senha, token de acesso) ganha um padrao em `BY_SHAPE` ou `BY_NAME` (`debug-text`) com teste:
+    sai oculto tambem para quem entra com a senha. Toda linha do log do app passa por eles: repeticao com limite, e palavra
+    nova do `BY_NAME` tambem no `NAME_HINTS`.
+  - **Estado novo da lib que explica um defeito** (por que nao tem anuncio, de onde veio a config) ganha uma linha no
+    `debug-report`. Formato novo de anuncio chama `noteAd`.
+  - `Utils.ts` so importa o `debug-log`: os testes simulam o `react-native` com poucas partes, e o `debug-capture` precisa
+    de varias. Janela do iPhone nao abre por cima de uma tela `modal` a partir da raiz: por isso o `VersionLabel` abre no
+    proprio lugar.
+  Testes: `tests/debug-*.test.ts`.
 - **Topicos de assinatura (`utils/rc-status.ts`)**: UM topico de estado por aparelho (`{slug}-purchase-{status}`,
   mesmo valor do `rc_status`) + marcos que ACUMULAM e nunca saem (`-trial_started`, `-converted`). Ordem das
   regras: falha de cobranca > renovacao desligada (`unsubscribeDetectedAt`) > tipo do periodo; `billing_issue`

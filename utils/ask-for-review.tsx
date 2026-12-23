@@ -31,6 +31,7 @@ import {SquircleCorners, SquircleFill} from "./squircle";
 import {RetentionModalSlot} from "./retention-modal";
 import {NativeAlertSlot} from "./native-alert-slot";
 import {PushPromptSlot} from "./push-prompt-modal";
+import {DebugSlot} from "./debug-screen";
 import {setOverlayOpen} from "./fullscreen-guard";
 import {GLASS_SECONDARY, GlassButton} from "./glass-button";
 
@@ -671,10 +672,10 @@ const buildVariants = (winHeight: number, bars: SystemBars): Record<ReviewStyle,
 });
 
 /**
- * O overlay tambem monta o slot do modal de retencao (trial cancelado), o do Alert.alert nativo e o do convite das
- * notificacoes: o template padrao renderiza este componente sem o ExpoUtilsLayout, e assim os tres funcionam sem linha
- * nova no app. Os slots ficam sempre na mesma posicao ([overlay | null, retencao, alerta, convite]), aberto ou fechado,
- * para nao remontar.
+ * O overlay tambem monta o slot do modal de retencao (trial cancelado), o do Alert.alert nativo, o do convite das
+ * notificacoes e o da tela de debug: o template padrao renderiza este componente sem o ExpoUtilsLayout, e assim os quatro
+ * funcionam sem linha nova no app. Os slots ficam sempre na mesma posicao ([overlay | null, retencao, alerta, convite,
+ * debug]), aberto ou fechado, para nao remontar.
  */
 const withSlots = (overlay: React.ReactNode) => (
     <>
@@ -682,6 +683,7 @@ const withSlots = (overlay: React.ReactNode) => (
         <RetentionModalSlot priority={1} />
         <NativeAlertSlot />
         <PushPromptSlot />
+        <DebugSlot />
     </>
 );
 

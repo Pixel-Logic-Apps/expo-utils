@@ -4,6 +4,7 @@ import Utils, {expoUtilsLog, whenAdsConsentReady} from "./Utils";
 import {generatePlacementId, isPlacementBlocked} from "./AdPlacementTracker";
 import {PremiumUtils} from "./PremiumUtils";
 import {logAdRevenue} from "./ad-revenue";
+import {noteAd} from "./debug-ads";
 import {bannerConfirmed} from "./safe-banner-ad";
 import {chooseBannerFormat, type BannerFormat} from "./banner-options";
 import {BannerSlot} from "./banner-slot";
@@ -86,10 +87,21 @@ export default function BannerAdComponent({unitId, tag, size, placement}: Props)
                     size={bannerSize === "large" ? BannerAdSize.LARGE_ANCHORED_ADAPTIVE_BANNER : BannerAdSize.ANCHORED_ADAPTIVE_BANNER}
                     requestOptions={collapsible ? {networkExtras: {collapsible}} : undefined}
                     unitId={bannerUnitId}
-                    onAdLoaded={() => setIsLoading(false)}
-                    onAdFailedToLoad={() => setIsLoading(false)}
+                    onAdLoaded={(data) => {
+                        setIsLoading(false);
+                        noteAd("banner", bannerUnitId, {type: "loaded", data});
+                    }}
+                    onAdFailedToLoad={(error) => {
+                        setIsLoading(false);
+                        noteAd("banner", bannerUnitId, {type: "error", error});
+                    }}
+                    onAdImpression={() => noteAd("banner", bannerUnitId, {type: "impression"})}
+                    onAdClicked={() => noteAd("banner", bannerUnitId, {type: "clicked"})}
                     // ILRD: receita da impressão (valor/moeda/precisão) — ver utils/ad-revenue.ts.
-                    onPaid={(e) => logAdRevenue("banner", placementId, e)}
+                    onPaid={(e) => {
+                        logAdRevenue("banner", placementId, e);
+                        noteAd("banner", bannerUnitId, {type: "paid", data: e});
+                    }}
                 />
             </BannerSlot>
         )

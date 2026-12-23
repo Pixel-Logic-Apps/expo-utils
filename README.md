@@ -346,6 +346,8 @@ Para uso sem hook, use `new PaywallController({t})` ou os métodos estáticos de
 | `review_show_delay` | number | ms antes do review **aparecer** (usado por `askForReview` se `showDelay` não for passado) |
 | `review_style` | string | layout do popup: `"bottomsheet"` (padrão, card embaixo) \| `"formsheet"` (sheet 100% largura sem raio, metade da tela, X + 1 botão) \| `"centered"` (card no meio, botões empilhados) \| `"fullscreen"` (tela cheia, X + 1 botão no rodapé). Override local: prop `variant` |
 | `push_prompt` | object | Pedido de notificação (1.5.16+): `type` (`"native"`, padrão, ou um convite do app: `"notification"`, `"bottomsheet"`, `"fullscreen"`, `"dialog"`, `"dialog-text"`), textos, imagem, cores, "Agora não" e quando aparece. Ver [Pedido de notificação](#-pedido-de-notificação) |
+| `debug_screen_enabled` | boolean | A [tela de debug](#-tela-de-debug-1170), que abre com 5 toques na versão do app e a senha. Padrão `true`; `false` = os toques não fazem nada |
+| `debug_screen_password_md5` | string | Troca a senha da tela de debug: `md5("expo-utils:" + senha)`. Sem ele, a senha padrão da lib |
 | `repeat_ads_count` | number | Quantidade de ações antes de mostrar anúncio |
 | `ad_blocklist` | string[] | Lista de placement IDs bloqueados |
 | `taichi_events` | string[] | Nomes Taichi habilitados: ausente = todos os 60; `[]` = sem emissões; lista = apenas os nomes indicados. A soma é mantida. |
@@ -2057,6 +2059,8 @@ interface RemoteConfigUtilsType {
     ad_blocklist?: string[];        // Placement IDs bloqueados
     promotional?: PromotionalConfig; // Config de conteúdo promocional
     push_prompt?: PushPromptConfig; // Pedido de notificação: o diálogo do sistema ou um convite do app (1.5.16+)
+    debug_screen_enabled?: boolean; // Tela de debug, com 5 toques na versão (1.17.0+). Padrão: ligada
+    debug_screen_password_md5?: string; // Outra senha para ela: md5("expo-utils:" + senha)
     tiktokads?: { token: string; appid: string; tkappid: string; isdebug: boolean };
     clarity_id?: string;
     trends_tracking_url?: string;
@@ -2141,6 +2145,62 @@ declare global {
 - Imports dinâmicos com fallbacks
 - Verificação de dependências automática
 - Estrutura de projeto organizada
+
+## 🐞 Tela de debug (1.17.0+)
+
+**5 toques seguidos na versão do app**, e a senha, abrem uma tela com tudo o que serve para achar um defeito. O **Exportar tudo** abre a folha de compartilhar com um arquivo de texto só: todos os dados, inteiros, e o log. Quem toca uma vez não vê nada.
+
+| Aba | O que tem |
+| --- | --- |
+| **Dados** | **App:** versão, versão na loja, tela, IDs. **OTA:** qual pacote está rodando, quando foi publicado e a mensagem do deploy. **Anúncios:** ligados ou não e por quê, blocos, a conta de cada um, redes de mediação, consentimento. **Notificações:** permissão, token do FCM, tópico. **Compras**, **Remote Config** inteiro, tudo o que está **guardado no aparelho**, o **aparelho** e o **erro que fechou o app** |
+| **Log** | As últimas 3.000 linhas desta abertura: console, erros, promise sem `catch`, telas, rede, eventos do Analytics, anúncios (com a cascata das redes) e o app indo e voltando |
+| **Erros**, **Anúncios**, **Eventos**, **Rede** | O mesmo log, separado. Em Anúncios fica também o botão do inspetor de anúncios do Google |
+
+**No app, a única linha é o toque na versão:**
+
+```tsx
+import {debugTap, VersionLabel} from "expo-utils";
+
+// React Native: o VersionLabel já traz o texto ("v1.2.0 (34)") e o toque
+<VersionLabel style={styles.versao} />
+<VersionLabel style={styles.versao}>Versão {versao}</VersionLabel>
+
+// Compose                                              // SwiftUI
+<Text modifiers={[clickable(debugTap, {indication: false})]}>…   <Text modifiers={[onTapGesture(debugTap)]}>…
+```
+
+**O app pode pôr mais coisa lá dentro:**
+
+```tsx
+import {addDebugSection, debugLog, noteAd} from "expo-utils";
+
+// Uma seção na aba Dados e no arquivo, lida na hora
+addDebugSection("Calendário", async () => ({versao: 3, linhas: (await lerCalendario()).length}));
+// Uma linha no log. O console.log também entra, sozinho
+debugLog("app", "baixou o calendário", {linhas: 12});
+// Só para quem usa o BannerAd do react-native-google-mobile-ads direto: os outros anúncios já entram
+<BannerAd
+    unitId={id}
+    onAdLoaded={(data) => noteAd("banner", id, {type: "loaded", data})}
+    onAdFailedToLoad={(error) => noteAd("banner", id, {type: "error", error})}
+    onAdImpression={() => noteAd("banner", id, {type: "impression"})}
+    onAdClicked={() => noteAd("banner", id, {type: "clicked"})}
+    onPaid={(data) => noteAd("banner", id, {type: "paid", data})}
+    …
+/>
+```
+
+- **Só olha.** Não pede permissão, não pede nem atrasa anúncio, não muda nada no app e não manda nada para lugar nenhum: o arquivo só sai quando a pessoa toca em Exportar.
+- **Senha:** a mesma em todo app, já dentro da lib, e pedida uma vez a cada abertura do app. Aqui só existe o hash, porque o repositório é público: nunca escreva a senha em código, documento ou commit. Para trocar sem soltar versão, `debug_screen_password_md5` no bloco `utils`: `printf 'expo-utils:%s' 'SENHA' | md5`.
+- **Ela só segura curioso:** é curta, e o hash está à vista. Por isso chave, senha e token de acesso saem como `[oculto]`, na tela e no arquivo, também para quem entra, e o corpo das chamadas de rede não é guardado. O que esconde é o nome do campo (`senha`, `token`, `api_key`, `…_key`…) ou a cara do valor. O token do FCM aparece de propósito: é com ele que se manda uma notificação de teste para aquele celular.
+- **Desligar:** `"debug_screen_enabled": false` no bloco `utils`.
+- **App Store:** a regra 2.5.19 proíbe função escondida ou sem explicação. Ao enviar, explique a tela nas notas da revisão ("5 taps on the app version open a diagnostics screen"). O revisor só abre com a senha: escrevê-la ali é decisão do dono do app.
+- **Versão em SwiftUI numa tela que abre como janela** (`presentation: "modal"`): ponha um `<DebugSlot />` nessa tela. Com o `VersionLabel` não precisa.
+- **Texto pequeno, ou perto de um anúncio:** aumente a área do toque com `padding` antes dele (no SwiftUI, mais `contentShape(shapes.rectangle())`), senão o dedo erra a versão.
+- **Pegar o arquivo pelo Mac** (o Exportar grava no cache do app antes de abrir a folha):
+  - simulador: `ls "$(xcrun simctl get_app_container <udid> <bundle id> data)/Library/Caches"/debug-*.txt`
+  - emulador: `adb root` e `adb pull /data/data/<pacote>/cache/`
+- **O que não tem:** o log nativo (logcat, Console do Mac), o que aconteceu antes desta abertura (fora o último erro de JavaScript que fechou o app) e a queda no código nativo, que só o Crashlytics vê.
 
 ## 🚨 Suporte a Warnings e Logs
 

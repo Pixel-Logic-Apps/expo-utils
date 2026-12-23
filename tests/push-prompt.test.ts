@@ -1065,6 +1065,18 @@ describe("o botão", () => {
         expect(app.shown.length).toBe(1);
     });
 
+    test("a tela de debug lê a permissão sem guardar nem contar nada", async () => {
+        const app = openApp({on: true});
+        await app.clock.advance(OPENING_MS);
+        app.disk.delete("@expo_utils_push_permission");
+        delete app.properties.push_status;
+        const {getPushPermission, peekPushPermission} = app.lib("push-status");
+        expect(await peekPushPermission()).toBe("granted");
+        expect([app.disk.has("@expo_utils_push_permission"), app.properties.push_status]).toEqual([false, undefined]);
+        expect(await getPushPermission()).toBe("granted");
+        expect([app.disk.get("@expo_utils_push_permission"), app.properties.push_status]).toEqual(["granted", "granted"]);
+    });
+
     test("fechou a 1ª pergunta sem escolher: o botão continua pedindo", async () => {
         const app = openApp({answers: ["never_ask_again", "denied", "never_ask_again"]});
         const status = () => app.lib("push-status").getPushPermission();

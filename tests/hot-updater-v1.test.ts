@@ -39,6 +39,10 @@ mock.module("@hot-updater/react-native", () => ({
         },
     },
 }));
+const storage = new Map<string, string>();
+mock.module("@react-native-async-storage/async-storage", () => ({
+    default: {getItem: async (key: string) => storage.get(key) ?? null, setItem: async (key: string, value: string) => void storage.set(key, value)},
+}));
 mock.module("../utils/Utils", () => ({
     expoUtilsWarn: (...args: any[]) => warns.push(args),
     expoUtilsLog: () => {},
@@ -181,4 +185,19 @@ test("erro no check vira aviso, nunca lança; __DEV__ não chama nada", async ()
     (globalThis as any).__DEV__ = true;
     await hu.initHotUpdater(V1_URL, {apiKey: KEY});
     expect(calls).toEqual([]);
+});
+
+test("a mensagem do deploy fica guardada por pacote (a tela de debug mostra a do que está rodando), no máximo 10", async () => {
+    const instance = makeInstance("mensagens");
+    for (let i = 1; i <= 12; i++) {
+        checkResult = update(() => instance, {id: `rel-${i}`, message: `deploy ${i}`});
+        await hu.initHotUpdater(instance);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    checkResult = update(() => instance, {id: "rel-sem", message: null});
+    await hu.initHotUpdater(instance);
+    expect(await hu.readOtaMessage("rel-12")).toBe("deploy 12");
+    expect(await hu.readOtaMessage("rel-3")).toBe("deploy 3");
+    expect(await hu.readOtaMessage("rel-2")).toBeNull();
+    expect(await hu.readOtaMessage("rel-sem")).toBeNull();
 });

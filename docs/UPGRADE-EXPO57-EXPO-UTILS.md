@@ -1205,6 +1205,25 @@ Pontos de atenção:
 }
 ```
 
+### 5.4.4 Tela de debug (1.17.0)
+
+- **Obrigatório em todo app:** a versão aparece numa tela (Mais, Ajustes ou Sobre) e 5 toques nela, com a senha, abrem o
+  debug. A senha é a mesma em todo app e já vem na lib. Texto do
+  React Native: troque pelo `<VersionLabel />`. Compose: `clickable(debugTap, {indication: false})`. SwiftUI:
+  `onTapGesture(debugTap)`. App que não mostra a versão em lugar nenhum: ponha no pé dos ajustes. Texto pequeno ou perto de um
+  anúncio: `padding` antes do toque (no SwiftUI, mais `contentShape(shapes.rectangle())`), para o dedo não errar.
+- O resto não ganha linha: a tela é montada pelo `AskForReviewOverlay` (que o `ExpoUtilsLayout` já inclui).
+- App que usa o `BannerAd` do react-native-google-mobile-ads direto: chame `noteAd` no `onAdLoaded`, no
+  `onAdFailedToLoad`, no `onAdImpression`, no `onAdClicked` e no `onPaid`, senão esse banner não aparece no debug.
+- App com log próprio (`app-logger`, `log-viewer-modal`): apague o dele, senão cada linha sai duas vezes, e aponte o texto da
+  versão para o `debugTap`.
+- Exportar em arquivo usa o `expo-sharing` do binário. Sem ele, o Android compartilha só o texto (até 200 mil caracteres).
+- Chaves novas e **opcionais** no bloco `utils`: `debug_screen_enabled` (padrão `true`) e `debug_screen_password_md5` (outra
+  senha).
+- Vai por OTA.
+- iPhone: a regra 2.5.19 da Apple proíbe função escondida ou sem explicação. Ao enviar para a loja, explique a tela nas
+  notas da revisão ("5 taps on the app version open a diagnostics screen"). A senha ali, só com o OK do dono do app.
+
 ### 5.5 Optional chaining
 
 Sempre use `?.` em `paywall`, `free_limits`, `extras` — se `screens` vier `{}` no boot, **não pode crashar**.
