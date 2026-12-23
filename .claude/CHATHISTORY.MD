@@ -3529,3 +3529,47 @@ Guia Pé De Meia (Bruno), vendo os formatos no celular e no PDF: escolher a posi
 - Só JavaScript: pode ir por OTA. Em binário de antes do Expo 58.1.4 (iPhone) ou do 58.1 (Android) os botões continuam desenhados.
 - A imagem vai de ponta a ponta no `fullscreen` e no `dialog`; no `bottomsheet` entra com margem. O mais perto da folha do app do Bolsa Família (solta das beiras, com o desenho até a beira) é o `dialog` com `position: bottom`.
 - As fotos de cada aparência ficam fora daqui, porque o repositório é público: `convites-notificacao-2312-botoes.pdf`, na pasta `~/Downloads/claude`.
+
+## 2026-12-23 — 1.17.0 publicada: a tela de debug em todo app, com 5 toques na versão e a senha (versão, etiqueta e push)
+
+### Pedido
+Guia Pé De Meia (Bruno): "Antes tem como colocar no version um botão secreto que abre o debug com dados do app pra eu ver? Queria q isso fosse uma regra geral sempre colocasse isso pra gente poder debutar inclusive vc q desse pra exportar mas q tivesse tudo lá dentro". Depois mandou pôr senha, a de sempre, igual em todo app. Ela não está escrita em lugar nenhum daqui: o repositório é público.
+
+### Ações
+- `utils/debug-log.ts` (a fila do log, os toques e a senha), `utils/debug-text.ts` (o que é segredo, valor em texto, o arquivo), `utils/debug-capture.ts` (console, erros, promise sem `catch`, `fetch`, Analytics e anúncios), `utils/debug-ads.ts` (a conta de cada bloco e o `noteAd`), `utils/debug-report.ts` (lê os dados), `utils/debug-screen.tsx` (a tela, montada pelo `AskForReviewOverlay`) e `utils/version-label.tsx`.
+- `BannerAd` e `SafeBannerAd` da lib anotam carregou, falhou, apareceu, tocaram e rendeu. Nada do que eles faziam mudou.
+- `peekPushPermission`: lê a permissão da notificação sem gravar nem contar nada.
+- Chaves novas e opcionais no bloco `utils`: `debug_screen_enabled` e `debug_screen_password_md5`.
+- Dois acertos no convite de notificação, achados pelo revisor independente do Guia Meu Pé de meia Estudante:
+  - Android 14 a 16, app aberto pela Play, por link ou por notificação: Voltar antes de a abertura chegar na notificação desmontava o slot, e na volta saía a pergunta do sistema no lugar do convite, gastando uma das duas. O `hosted` agora fica valendo depois que um slot já existiu.
+  - Tela refeita que demora mais de 0,5 s a montar perdia o convite daquela entrada. Ele espera o slot por até 4 s.
+- Documentação: seção "Tela de debug" no README, `AGENTS.md`, `templates/AGENTS.md` e 5.4.4 do guia de atualização. O `docs/PLANO-LOG-DO-APP.md` ficou como feito, com outro desenho.
+- Versão 1.17.0, etiqueta anotada `v1.17.0`, push da main e da etiqueta.
+
+### O que o teste e a revisão ensinaram
+- **Teclado no `Modal` do Android:** a janela nasce sem foco. `focus()` no `onShow` é ignorado e, no Android 16, também logo depois de ela ganhar foco. Com 300 ms abre. No iPhone, na hora.
+- **iPhone:** um `Modal` da raiz não abre por cima de uma tela `presentation: "modal"`, e o pedido fica preso. Por isso o `VersionLabel` abre no próprio lugar, e quem não aparece em 4 s desiste.
+- **Consentimento com erro** (app sem mensagem criada no AdMob, em "Privacidade e mensagens"): o `setupMobileAds` para antes do `initialize`, e o SDK inicia no primeiro anúncio pedido. O debug dizia "não iniciou" com anúncio na tela; agora, com anúncio carregado, pergunta as redes ao próprio SDK, que devolve o resultado guardado.
+- **"Apareceu" é só a `impression`:** o `opened` da tela cheia vem junto e contava duas vezes.
+- **Segredo:** o que esconde é o nome do campo ou a cara do valor. `secret` não pode esconder "secreto": há app com esse nome.
+- **Robô de teste:** no Android 10, cada `input tap` leva até 0,6 s, e 5 em fila passam dos 0,8 s entre toques. Soltos com `&` e `sleep 0.25`, chegam como um dedo. E o JavaScript montado para o Android termina numa linha de comentário sem quebra: o que for colado no fim perde a primeira linha.
+- **Valor enorme** (imagem guardada no AsyncStorage, objeto com milhares de campos) é cortado antes de procurar segredo; sem isso, 2 MB levavam segundos no Hermes.
+
+### Verificação
+- 59 arquivos de teste, 1.066 testes, 0 falha. Tipos da lib dentro do Guia (SDK 58). A senha procurada em todo arquivo e em todo commit novo: nenhuma vez.
+- Dentro do Guia, Android 16 e 10 (emulador) e iPhone com iOS 27.2 (simulador):
+  - 1, 4 e 6 toques devagar não abrem, 5 abrem; senha errada e vazia não entram; a certa vale até o app fechar; o teclado abre sozinho.
+  - Cada aba, a busca, o Exportar (o arquivo lido inteiro, nos três), o Fechar e o Voltar.
+  - Escuro e letra grande (Android 16 e iPhone).
+  - Com anúncio de teste (Android 16 e iPhone): tela cheia, banner e nativo aparecem como sempre, e o debug anota cada um.
+  - Erro que fecha o app (Android 16): fecha como antes, o Crashlytics recebe, e o debug conta o motivo na abertura seguinte.
+  - Promise sem `catch`: 8 de 8 anotadas, de 1 a 25 s depois de abrir (Android 10 e iPhone).
+- O mesmo código passou também dentro do Guia Meu Pé de meia Estudante, no Android 16.
+- Nenhuma queda.
+- Não testado: celular de verdade, Android 7 a 9 e 11 a 15, iPhone antes do iOS 27, iPad e tablet, leitor de tela, e os demais apps.
+
+### Atenção
+- **App no ar não ganha a tela sozinho:** precisa subir para a `v1.17.0` e ligar o toque na versão. Só JavaScript: pode ir por OTA nos apps no Expo 58 que já estão na 1.5.x. App com log próprio apaga o dele antes, senão cada linha sai duas vezes.
+- **App Store:** a regra 2.5.19 proíbe função escondida. Explicar a tela nas notas da revisão; a senha ali, só com o OK do Bruno.
+- Queda no código nativo não aparece no debug, só no Crashlytics.
+- Ficaram de fora, anotados: com internet ruim a folha da abertura espera o `initialize` do SDK (na simulação, 3 s de consentimento e 4 s de SDK dão 7,6 s), e a letra dos botões do convite é 17 fixa.
