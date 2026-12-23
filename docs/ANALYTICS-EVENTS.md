@@ -160,8 +160,9 @@ desenha, `enablePushNotifications`), `origin` (`open` = ao abrir do zero·`entry
 User property `push_status`: `granted` · `can_ask` · `blocked`, conferida a cada abertura e a cada mudança. Quem é a pessoa vai em todo evento: o
 `user_id` (App User ID do RevenueCat) ou, sem RevenueCat, o código anônimo do próprio Analytics.
 
-Registrar: `type`, `origin`, `action`, `source`, `result`, `via`, `state`, `screen` e, como métrica, `time_ms` e `show_count`;
-`push_status` (escopo usuário). Conversão por formato = `push_prompt_result` com `result=granted` ÷ `push_prompt_show`, por
+Registrar: `type`, `origin`, `action`, `source`, `result`, `via`, `state`, `screen` e, como métrica, `time_ms` (milissegundos),
+`since_open_s` e `since_entry_s` (segundos) e `show_count`; `push_status` (escopo usuário). O registro não vale para trás: faça
+antes de a versão sair. Conversão por formato = `push_prompt_result` com `result=granted` ÷ `push_prompt_show`, por
 `type`; é o evento-meta para A/B do `push_prompt` no Remote Config. "Agora não" = `push_prompt_action` com `action=not_now`.
 
 ## Promo e cross-promo

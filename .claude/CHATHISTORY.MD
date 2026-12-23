@@ -3491,3 +3491,4 @@ Guia Pé De Meia (Bruno): no lugar do diálogo do sistema, um convite próprio q
 - iPhone: a Apple já recusou app nosso por botão "Permitir" e saída que adia na tela antes do pedido (P-001). O botão padrão é "Continuar"; o "Agora não" continua ligado, e `not_now_enabled: false` com `dismissible: false` tiram as saídas.
 - O sino (`assets/push-bell.png`) é imagem nova: em OTA vai junto do pacote do Hot Updater.
 - Só JavaScript: pode ir por OTA nos apps que já estão na 1.5.x.
+- GA4: os campos do convite precisam de registro em cada propriedade (lista em `docs/ANALYTICS-EVENTS.md`; faltavam nela `since_open_s` e `since_entry_s`). Feito em 22/12 na `apps-38b26` (Guia, Loterias e eleição), pelo painel; o roteiro é o `tools/ga4-cria.mjs` da pasta `~/Downloads/claude/tres-apps-110/guia`.
