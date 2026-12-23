@@ -1144,6 +1144,13 @@ Pontos de atenção:
 - iPhone: a lib passa a importar o `react-native-screens` (todo app com expo-router já tem; nenhum módulo novo para compilar).
 - Lib anterior à 1.5.16 ignora a chave: publique na condição das versões do app que já a têm.
 - iPhone: ler a P-001 do `POLICY-CHECKS.md` antes de ligar um formato diferente de `native`.
+- **1.16.0, sem configurar nada:** os botões e o X do convite passam a ser os do sistema (SwiftUI e Material 3), e o
+  `dialog-text` do iPhone com alguma opção ligada passa a ser de vidro, como o alerta do sistema.
+- **1.16.0, opções novas:** `position` também no `dialog` e no `dialog-text`, `background_effect` (`blur`, `glass`) e
+  `overlay_blur`. App com `_layout` próprio, sem o `ExpoUtilsLayout`: ponha `<BlurBehind>` (do `expo-utils`) em volta do
+  `<Stack>`, senão o blur do Android fica na cor cheia. Valores prontos no README, "Receitas".
+- Vai por OTA. Em binário de antes do Expo 58.1.4 (iPhone) ou do 58.1 (Android), os botões continuam desenhados pela lib,
+  com as mesmas medidas.
 
 ### 5.4.3 Modal de retenção (`retention`, opcional)
 

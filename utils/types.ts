@@ -510,7 +510,8 @@ export type PushPromptConfig = {
      */
     message_size?: number;
     /**
-     * Imagem do alto (https). O dialog-text e o notification não têm imagem.
+     * Imagem do alto (https): de ponta a ponta no fullscreen e no dialog, com margem no bottomsheet. O dialog-text e o
+     * notification não têm imagem.
      * @label Imagem
      * @default a do app, se ele tiver uma
      */
@@ -550,11 +551,12 @@ export type PushPromptConfig = {
      */
     theme?: "auto" | "light" | "dark";
     /**
-     * Só no notification.
-     * @label Lugar do aviso
-     * @default top
+     * Onde fica na tela. notification: top ou bottom. dialog e dialog-text: center, bottom, top ou auto, que é o lugar em que o
+     * próprio celular põe o diálogo dele (Xiaomi, embaixo; Android puro e iPhone, no meio).
+     * @label Posição
+     * @default notification: top; dialog: center; dialog-text: auto
      */
-    position?: "top" | "bottom";
+    position?: "auto" | "top" | "center" | "bottom";
     /**
      * stacked: um embaixo do outro. row: lado a lado (com textos curtos; o que não cabe encolhe). Só no bottomsheet, no
      * fullscreen e no dialog.
@@ -569,11 +571,26 @@ export type PushPromptConfig = {
      */
     corner_radius?: number;
     /**
+     * O fundo da folha, do cartão, da tela ou do aviso. none: cor cheia. blur: translúcido, com o que está atrás desfocado.
+     * glass: o vidro do iOS (Liquid Glass, iOS 26 em diante; antes dele e no Android, blur). No Android o blur é da tela toda
+     * atrás do convite, do Android 12 em diante (antes dele e no aviso, none). A cor de `colors.background` só tinge o efeito
+     * quando vem junto dele, e a de `colors.message` também.
+     * @label Efeito do fundo
+     * @default none (dialog-text no iPhone: glass, como o alerta do sistema)
+     */
+    background_effect?: "none" | "blur" | "glass";
+    /**
      * Quanto o app escurece atrás, de 0 a 1.
      * @label Fundo escuro
-     * @default 0.5 (dialog-text: 0.6)
+     * @default 0.5 (dialog-text: o do diálogo do sistema; com blur ou glass: mais leve)
      */
     overlay_opacity?: number;
+    /**
+     * Quanto o app fica desfocado atrás do convite, de 0 a 100. No Android, do 12 em diante. O aviso não usa.
+     * @label Desfoque atrás
+     * @default 0
+     */
+    overlay_blur?: number;
     /**
      * Espera antes de aparecer, contada de quando seria a vez dele.
      * @label Espera para aparecer (s)

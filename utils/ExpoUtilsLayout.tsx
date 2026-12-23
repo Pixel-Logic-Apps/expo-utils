@@ -5,6 +5,7 @@ import * as SplashScreen from "expo-splash-screen";
 import Utils, {initHotUpdater, expoUtilsWarn} from "./Utils";
 import {setupAppOpenListener} from "./appopen-ads";
 import AskForReviewOverlay, {AskForReviewEvents} from "./ask-for-review";
+import {BlurBehind} from "./blur-surface";
 import PromotionalContent, {usePromotional} from "./modal-promotional-content";
 import {RetentionModalSlot} from "./retention-modal";
 import {setPushPromptDefaults, type PushPromptDefaults} from "./push-prompt";
@@ -120,7 +121,9 @@ export function ExpoUtilsLayout({
 
     return (
         <>
-            <React.Fragment key={configVersion}>{children}</React.Fragment>
+            <BlurBehind>
+                <React.Fragment key={configVersion}>{children}</React.Fragment>
+            </BlurBehind>
             <PromotionalContent visible={showPromo} onClose={hidePromoModal} />
             <AskForReviewOverlay
                 visible={showReviewOverlay}

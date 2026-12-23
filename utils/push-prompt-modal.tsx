@@ -31,6 +31,8 @@ import {
     View,
     type ColorValue,
     type ImageSourcePropType,
+    type NativeScrollEvent,
+    type NativeSyntheticEvent,
     type StyleProp,
     type ViewStyle,
 } from "react-native";
@@ -40,8 +42,9 @@ import Constants from "expo-constants";
 import * as Application from "expo-application";
 import {getLocales} from "expo-localization";
 import BELL from "../assets/push-bell.png";
-import {GlassButton} from "./glass-button";
+import {BackdropBlur, LIQUID_GLASS, Surface, useEffectHere, type BackgroundEffect} from "./blur-surface";
 import {showSystemAlert} from "./native-alert";
+import {CLOSE_SIZE, KEEPS_TOUCH, PromptButton, PromptClose} from "./prompt-button";
 import {
     addPushPromptHost,
     isPushPromptCovered,
@@ -55,6 +58,7 @@ import {
     type PushPromptExit,
     type PushPromptRequest,
 } from "./push-prompt";
+import type {PushPromptSettings} from "./push-prompt-config";
 import {buildPushPromptView, type PushPromptView} from "./push-prompt-view";
 import {getBootAppStrings} from "./Utils";
 
@@ -79,6 +83,8 @@ interface PromptProps {
     lockedFor: number;
     /** O tempo do "Agora não" acabou: ele sumiu. */
     notNowGone: boolean;
+    /** Saindo da tela. */
+    closing: boolean;
 }
 
 /** O texto corre ao contrário do app (árabe num app da esquerda para a direita): o que tem lado troca de lado. */
@@ -90,8 +96,22 @@ const useInsets = () => {
     return {...insets, top: insets.top || (Platform.OS === "android" ? (StatusBar.currentHeight ?? 0) : 0)};
 };
 
-/** O meio da tela como o sistema conta: no Android, sem as barras; no iPhone, a tela toda. */
-const centered = ({top, bottom}: {top: number; bottom: number}) => Platform.OS === "android" && {paddingTop: top, paddingBottom: bottom};
+/** Folga entre o cartão e a barra do sistema, no alto e embaixo. */
+const DIALOG_EDGE = 16;
+
+/** Onde o celular põe o diálogo dele: a Xiaomi (Redmi e POCO também), embaixo; o Android puro e o iPhone, no meio. */
+const phoneAsksAtBottom = (): boolean =>
+    Platform.OS === "android" && /xiaomi/i.test((Platform.constants as {Manufacturer?: string}).Manufacturer ?? "");
+
+/** O lugar do cartão nos diálogos. */
+const dialogPlace = (asked: PushPromptSettings["position"], insets: {top: number; bottom: number}): StyleProp<ViewStyle> => {
+    const position = asked === "auto" ? (phoneAsksAtBottom() ? "bottom" : "center") : asked;
+    // O meio como os dois sistemas contam: o que sobra entre as barras.
+    if (position === "center") return [styles.center, {paddingTop: insets.top, paddingBottom: insets.bottom}];
+    return position === "top"
+        ? [styles.atTop, {paddingTop: insets.top + DIALOG_EDGE}]
+        : [styles.bottom, {paddingBottom: insets.bottom + DIALOG_EDGE}];
+};
 
 const deviceLanguage = (): string => {
     try {
@@ -148,11 +168,29 @@ function Layer({onBack, children}: {onBack: () => void; children: React.ReactNod
     );
 }
 
-/** O app escurecido atrás. O toque é numa peça à parte: no iOS, uma view transparente não recebe toque. */
-function Backdrop({request, progress, leave}: PromptProps) {
-    const opacity = progress.interpolate({inputRange: [0, 1], outputRange: [0, request.settings.overlayOpacity], extrapolate: "clamp"});
+/**
+ * O escuro atrás de quem não escolheu `overlay_opacity`. O só texto usa o do diálogo do sistema, medido no iOS 27 e no Android 16.
+ * Com vidro ou blur é mais leve, para o fundo translúcido não ficar cinza. O celular que não tem o efeito fica no de sempre.
+ */
+const defaultDim = (type: PushPromptSettings["type"], effect: BackgroundEffect, dark: boolean): number => {
+    if (effect === "none" && type !== "dialog-text") return 0.5;
+    if (Platform.OS === "ios") return dark ? 0.48 : 0.2;
+    if (effect === "none") return 0.6;
+    return dark ? 0.4 : 0.25;
+};
+
+/** Com o fundo em blur, o Android desfoca o app inteiro atrás (utils/blur-surface.tsx): sem força escolhida, esta. */
+const ANDROID_BLUR = 50;
+const backdropBlur = ({overlayBlur}: PushPromptSettings, effect: BackgroundEffect): number =>
+    overlayBlur || (Platform.OS === "android" && effect === "blur" ? ANDROID_BLUR : 0);
+
+/** O app escurecido e, se pedido, desfocado atrás. O toque é numa peça à parte: no iOS, uma view transparente não recebe toque. */
+function Backdrop({request, view, progress, leave, closing, effect}: PromptProps & {effect: BackgroundEffect}) {
+    const dim = request.settings.overlayOpacity ?? defaultDim(request.settings.type, effect, view.dark);
+    const opacity = progress.interpolate({inputRange: [0, 1], outputRange: [0, dim], extrapolate: "clamp"});
     return (
         <>
+            <BackdropBlur amount={backdropBlur(request.settings, effect)} dark={view.dark} shown={!closing} />
             <Animated.View pointerEvents="none" style={[styles.fill, styles.backdrop, {opacity}]} />
             {/* fora da árvore de acessibilidade: quem usa leitor de tela fecha pelo "Agora não" ou pelo Voltar */}
             <Pressable style={styles.fill} onPress={() => leave("backdrop")} accessible={false} importantForAccessibility="no" />
@@ -239,29 +277,27 @@ const notNowLabel = ({view, lockedFor}: Pick<PromptProps, "view" | "lockedFor">)
 function Actions(props: PromptProps) {
     const {request, view, leave, lockedFor, notNowGone} = props;
     const row = request.settings.buttonsLayout === "row";
-    const colorScheme = view.dark ? "dark" : "light";
     const main = (
-        <GlassButton
-            detached
+        <PromptButton
+            kind="filled"
             label={view.button}
             onPress={() => leave("accept")}
             color={view.colors.button}
             textColor={view.colors.button_text}
-            colorScheme={colorScheme}
+            dark={view.dark}
             style={row && styles.share}
         />
     );
     if (!request.hasNotNow) return <View style={row && styles.actionsRow}>{main}</View>;
     const notNow = (
         <Fading gone={notNowGone} style={row && styles.share}>
-            <GlassButton
-                detached
-                variant="text"
+            <PromptButton
+                kind="text"
                 label={notNowLabel(props)}
                 onPress={() => leave("not_now")}
                 disabled={lockedFor > 0}
                 textColor={view.colors.not_now}
-                colorScheme={colorScheme}
+                dark={view.dark}
             />
         </Fading>
     );
@@ -278,19 +314,19 @@ function Actions(props: PromptProps) {
     );
 }
 
-function CloseButton({request, view, leave, lockedFor, top, side = 8}: PromptProps & {top: number; side?: number}) {
+/** `top` e `side`: do meio do X até a beira. */
+function CloseButton({request, view, leave, lockedFor, top, side = 26, over}: PromptProps & {top: number; side?: number; over?: boolean}) {
     if (!request.settings.closeButton || lockedFor > 0) return null;
+    const beside = side - CLOSE_SIZE / 2;
     return (
-        <Pressable
+        <PromptClose
+            label={view.notNow}
             onPress={() => leave("close")}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel={view.notNow}
-            style={[styles.close, isFlipped(view) ? {left: side} : {right: side}, {top, backgroundColor: view.colors.background}]}>
-            <Text style={[styles.closeText, {color: view.colors.message}]} allowFontScaling={false}>
-                {"\u00D7"}
-            </Text>
-        </Pressable>
+            color={view.colors.message}
+            over={over ? view.colors.background : undefined}
+            dark={view.dark}
+            style={[{top: top - CLOSE_SIZE / 2}, isFlipped(view) ? {left: beside} : {right: beside}]}
+        />
     );
 }
 
@@ -309,27 +345,85 @@ interface Swipe {
 /** Arrastar fecha. Com o texto rolando (`scrolls`), não pega o toque: no Android a rolagem pararia. Sem poder fechar, nem se mexe. */
 function useSwipeAway({request, leave, lockedFor}: PromptProps, {direction, distance, takesTouch}: Swipe) {
     const drag = useRef(new Animated.Value(0)).current;
+    /** Quanto andou a rolagem do `SwipeButtons`. */
+    const scrolled = useRef(new Animated.Value(0)).current;
     const scrolls = useRef(false);
-    const latest = useRef({leave, enabled: true});
-    latest.current = {leave, enabled: request.settings.dismissible && lockedFor === 0};
-    const {panHandlers} = useMemo(() => {
+    const enabled = request.settings.dismissible && lockedFor === 0;
+    const latest = useRef({leave, enabled});
+    latest.current = {leave, enabled};
+    const {panHandlers, release, both} = useMemo(() => {
+        let left = false;
+        /** O dedo soltou: longe ou rápido, fecha. `false`: volta para o lugar. */
+        const release = (far: number, speed: number): boolean => {
+            if (!left && (far > distance || speed > 0.5)) left = latest.current.leave("swipe");
+            return left;
+        };
         const back = () => {
             Animated.spring(drag, {toValue: 0, useNativeDriver: true}).start();
         };
-        return PanResponder.create({
+        const pan = PanResponder.create({
             onStartShouldSetPanResponder: () => takesTouch && !scrolls.current,
             onMoveShouldSetPanResponder: (_, {dx, dy}) => dy * direction > 10 && Math.abs(dy) > Math.abs(dx),
             onPanResponderMove: (_, {dy}) => {
                 if (latest.current.enabled) drag.setValue(Math.max(0, dy * direction) * direction);
             },
             onPanResponderRelease: (_, {dy, vy}) => {
-                const far = dy * direction > distance || vy * direction > 0.5;
-                if (!far || !latest.current.leave("swipe")) back();
+                if (!release(dy * direction, vy * direction)) back();
             },
             onPanResponderTerminate: back,
         });
-    }, [drag, direction, distance, takesTouch]);
-    return {drag, panHandlers, scrolls};
+        // A rolagem anda para os dois lados; o convite, só para o de fechar.
+        const pulled = scrolled.interpolate(
+            direction === 1
+                ? {inputRange: [-1, 0], outputRange: [1, 0], extrapolateRight: "clamp"}
+                : {inputRange: [0, 1], outputRange: [0, -1], extrapolateLeft: "clamp"},
+        );
+        return {panHandlers: pan.panHandlers, release, both: Animated.add(drag, pulled)};
+    }, [drag, scrolled, direction, distance, takesTouch]);
+    return {offset: enabled ? both : drag, panHandlers, scrolls, scrolled, release, direction};
+}
+
+/**
+ * Até onde a rolagem dos botões vai: mais que a altura de qualquer tela. Dos dois lados: sem folga num deles, o iOS empurraria a
+ * rolagem quando os botões encolhem (a contagem que passa de duas linhas para uma), e o convite ficaria fora do lugar.
+ */
+const SCROLL_ROOM = {top: 3000, bottom: 3000};
+
+/**
+ * Os botões de um convite que fecha arrastando. No iPhone o toque que começa num botão do sistema não chega ao RN (`KEEPS_TOUCH`),
+ * e um arrasto dali contaria como toque no botão. Quem recebe esse dedo é uma rolagem nativa: quando ela anda, o iOS solta o
+ * botão, como em toda lista. O convite inteiro anda o que ela andou (`offset`), e os botões ficam no lugar deles dentro dele.
+ */
+function SwipeButtons({swipe, style, children}: {swipe: ReturnType<typeof useSwipeAway>; style: StyleProp<ViewStyle>; children: React.ReactNode}) {
+    const {scrolled, release, direction} = swipe;
+    const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
+    const onScroll = useMemo(() => Animated.event([{nativeEvent: {contentOffset: {y: scrolled}}}], {useNativeDriver: true}), [scrolled]);
+    if (!KEEPS_TOUCH) return <View style={style}>{children}</View>;
+    const settle = ({nativeEvent: {contentOffset, velocity}}: NativeSyntheticEvent<NativeScrollEvent>) => {
+        if (!release(-contentOffset.y * direction, -(velocity?.y ?? 0) * direction)) scroll.current?.scrollTo({y: 0});
+    };
+    return (
+        <Animated.ScrollView
+            ref={scroll}
+            style={styles.swipeButtons}
+            contentInset={SCROLL_ROOM}
+            // Fica onde o dedo soltou, até o convite sair ou voltar.
+            decelerationRate={0}
+            // Tocar na barra do relógio levaria o convite embora.
+            scrollsToTop={false}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="always"
+            scrollEventThrottle={1}
+            onScroll={onScroll}
+            onScrollEndDrag={settle}
+            // Rolagem sem dedo: leitor de tela, mouse no iPad.
+            onMomentumScrollEnd={settle}>
+            {/* Entre um botão e outro o toque chega ao RN: fica aqui, para o convite não andar duas vezes. */}
+            <Animated.View onStartShouldSetResponder={() => true} onResponderTerminationRequest={() => false} style={[style, {transform: [{translateY: scrolled}]}]}>
+                {children}
+            </Animated.View>
+        </Animated.ScrollView>
+    );
 }
 
 interface ScrollingProps {
@@ -360,47 +454,90 @@ function Scrolling({children, onScrolls, fills, style}: ScrollingProps) {
     );
 }
 
+/** O vidro ou o blur atrás do conteúdo, quando pedido. A cor só entra se foi escolhida junto do efeito. */
+function Effect({effect, view, closing, shape, color}: Pick<PromptProps, "view" | "closing"> & {effect: BackgroundEffect; shape?: ViewStyle; color?: ColorValue}) {
+    if (effect === "none") return null;
+    return <Surface effect={effect} color={color ?? view.colors.background} tint={view.chosen.background} dark={view.dark} shown={!closing} shape={shape} />;
+}
+
+type CardProps = Pick<PromptProps, "view" | "progress" | "closing"> & {
+    effect: BackgroundEffect;
+    background: ColorValue;
+    radius: number;
+    width: number;
+    maxHeight: number;
+    style?: StyleProp<ViewStyle>;
+    children: React.ReactNode;
+};
+
+/** O cartão dos diálogos. Com efeito, quem aparece aos poucos é o conteúdo: opacidade numa view acima do vidro apaga o vidro. */
+function Card({effect, background, radius, width, maxHeight, style, children, ...props}: CardProps) {
+    const scale = props.progress.interpolate({inputRange: [0, 1], outputRange: [0.92, 1]});
+    const box = {width, maxHeight, borderRadius: radius, borderCurve: "continuous" as const, transform: [{scale}]};
+    if (effect === "none") return <Animated.View style={[styles.clip, style, box, {backgroundColor: background, opacity: props.progress}]}>{children}</Animated.View>;
+    // Entra depois do fundo, para o texto não ficar solto por cima do app, e sai junto com ele.
+    const opacity = props.closing ? props.progress : props.progress.interpolate({inputRange: [0, 0.4, 1], outputRange: [0, 0, 1]});
+    return (
+        <Animated.View style={box}>
+            <Effect {...props} effect={effect} shape={{borderRadius: radius, borderCurve: "continuous"}} color={background} />
+            <Animated.View style={[styles.clip, styles.shrink, {borderRadius: radius, borderCurve: "continuous", opacity}]}>{children}</Animated.View>
+        </Animated.View>
+    );
+}
+
 // ─── Formatos ───────────────────────────────────────────────────────────────────
+
+/** Curva dos cantos, sem uma escolhida. */
+const RADIUS = 28;
+/** Folga da folha de vidro para as beiras da tela, e a curva que cabe dentro da curva da tela do iPhone. */
+const GLASS_GAP = 8;
+const GLASS_SHEET_RADIUS = 44;
 
 function SheetPrompt(props: PromptProps) {
     const {request, view, progress, leave} = props;
     const {settings} = request;
     const insets = useInsets();
-    const {height} = useWindowDimensions();
-    const {drag, panHandlers, scrolls} = useSwipeAway(props, {direction: 1, distance: 80, takesTouch: true});
+    const {width, height} = useWindowDimensions();
+    const swipe = useSwipeAway(props, {direction: 1, distance: 80, takesTouch: true});
     const slide = progress.interpolate({inputRange: [0, 1], outputRange: [height, 0]});
     const picture = usePicture(request);
+    const effect = useEffectHere(settings.backgroundEffect ?? "none");
+    // De vidro, ela fica solta das beiras, como as folhas do iOS 26.
+    const gap = effect === "glass" ? GLASS_GAP : 0;
+    const radius = settings.cornerRadius ?? (gap ? GLASS_SHEET_RADIUS : RADIUS);
+    const shape = gap ? {borderRadius: radius} : {borderTopLeftRadius: radius, borderTopRightRadius: radius};
     return (
         <Layer onBack={() => leave("back")}>
-            <Backdrop {...props} />
+            <Backdrop {...props} effect={effect} />
             <View style={styles.bottom} pointerEvents="box-none">
                 <Animated.View
-                    {...panHandlers}
+                    {...swipe.panHandlers}
                     style={[
                         styles.sheet,
+                        gap > 0 && {width: width - 2 * gap, marginBottom: gap},
                         {
                             maxHeight: height - insets.top - 24,
-                            paddingBottom: Math.max(insets.bottom, 12) + 8,
-                            backgroundColor: view.colors.background,
-                            borderTopLeftRadius: settings.cornerRadius,
-                            borderTopRightRadius: settings.cornerRadius,
-                            transform: [{translateY: Animated.add(slide, drag)}],
+                            paddingBottom: Math.max(insets.bottom - gap, 12) + 8,
+                            transform: [{translateY: Animated.add(slide, swipe.offset)}],
                         },
+                        effect === "none" && [shape, {backgroundColor: view.colors.background}],
                     ]}>
+                    {/* sai deslizando, com o fundo inteiro */}
+                    <Effect view={view} closing={false} effect={effect} shape={shape} />
                     <View style={[styles.handle, {backgroundColor: view.dark ? "#48484A" : "#D1D1D6"}, !settings.dismissible && styles.invisible]} />
                     <Scrolling
                         style={styles.sheetBody}
                         onScrolls={(value) => {
-                            scrolls.current = value;
+                            swipe.scrolls.current = value;
                         }}>
                         {picture ? <Picture {...picture} height={settings.imageHeight ?? 180} style={styles.sheetPicture} /> : <Icon view={view} size={64} />}
                         <Texts request={request} view={view} />
                     </Scrolling>
-                    <View style={styles.sheetActions}>
+                    <SwipeButtons swipe={swipe} style={styles.sheetActions}>
                         <Actions {...props} />
-                    </View>
+                    </SwipeButtons>
                     {/* com imagem, no canto dela */}
-                    <CloseButton {...props} {...(picture ? {top: 36, side: 32} : {top: 8})} />
+                    <CloseButton {...props} {...(picture ? {top: 54, side: 50, over: true} : {top: 26})} />
                 </Animated.View>
             </View>
         </Layer>
@@ -408,13 +545,23 @@ function SheetPrompt(props: PromptProps) {
 }
 
 function FullscreenPrompt(props: PromptProps) {
-    const {request, view, progress, leave} = props;
+    const {request, view, progress, leave, closing} = props;
     const insets = useInsets();
     const picture = usePicture(request);
     const rise = progress.interpolate({inputRange: [0, 1], outputRange: [48, 0], extrapolate: "clamp"});
+    // Vidro é para peças menores que a tela: aqui ele vira blur.
+    const wanted = request.settings.backgroundEffect ?? "none";
+    const effect = useEffectHere(wanted === "glass" ? "blur" : wanted);
     return (
         <Layer onBack={() => leave("back")}>
-            <Animated.View style={[styles.fill, {backgroundColor: view.colors.background, opacity: progress, transform: [{translateY: rise}]}]}>
+            {effect !== "none" && <BackdropBlur amount={backdropBlur(request.settings, effect)} dark={view.dark} shown={!closing} />}
+            <Effect {...props} effect={effect} />
+            <Animated.View
+                style={[
+                    styles.fill,
+                    effect === "none" && {backgroundColor: view.colors.background},
+                    {opacity: progress, transform: [{translateY: rise}]},
+                ]}>
                 {/* com imagem, ela passa por baixo da barra: os ícones ficam como o app deixou */}
                 {!picture && <StatusBar barStyle={view.dark ? "light-content" : "dark-content"} />}
                 <Scrolling fills style={[styles.fullBody, picture ? styles.fullBodyPicture : {paddingTop: insets.top + 56}]}>
@@ -430,34 +577,30 @@ function FullscreenPrompt(props: PromptProps) {
                 <View style={[styles.fullActions, {paddingBottom: Math.max(insets.bottom, 12) + 12}]}>
                     <Actions {...props} />
                 </View>
-                <CloseButton {...props} top={insets.top + 8} />
+                <CloseButton {...props} top={insets.top + 26} over={!!picture} />
             </Animated.View>
         </Layer>
     );
 }
 
 function DialogPrompt(props: PromptProps) {
-    const {request, view, progress, leave} = props;
+    const {request, view, leave} = props;
     const insets = useInsets();
     const {width, height} = useWindowDimensions();
     const picture = usePicture(request);
-    const scale = progress.interpolate({inputRange: [0, 1], outputRange: [0.92, 1]});
+    const effect = useEffectHere(request.settings.backgroundEffect ?? "none");
     return (
         <Layer onBack={() => leave("back")}>
-            <Backdrop {...props} />
-            <View style={[styles.center, centered(insets)]} pointerEvents="box-none">
-                <Animated.View
-                    style={[
-                        styles.card,
-                        {
-                            width: Math.min(width - 48, 360),
-                            maxHeight: height - insets.top - insets.bottom - 48,
-                            borderRadius: request.settings.cornerRadius,
-                            backgroundColor: view.colors.background,
-                            opacity: progress,
-                            transform: [{scale}],
-                        },
-                    ]}>
+            <Backdrop {...props} effect={effect} />
+            <View style={dialogPlace(request.settings.position, insets)} pointerEvents="box-none">
+                <Card
+                    {...props}
+                    effect={effect}
+                    background={view.colors.background}
+                    radius={request.settings.cornerRadius ?? RADIUS}
+                    width={Math.min(width - 48, 360)}
+                    maxHeight={height - insets.top - insets.bottom - 48}
+                    style={styles.card}>
                     <Scrolling style={[styles.dialogBody, !picture && styles.dialogBodyIcon]}>
                         {picture ? <Picture {...picture} height={request.settings.imageHeight ?? 180} style={styles.dialogPicture} /> : <Icon view={view} size={64} />}
                         <View style={styles.dialogTexts}>
@@ -467,8 +610,8 @@ function DialogPrompt(props: PromptProps) {
                     <View style={styles.dialogActions}>
                         <Actions {...props} />
                     </View>
-                    <CloseButton {...props} top={8} />
-                </Animated.View>
+                    <CloseButton {...props} top={26} over={!!picture} />
+                </Card>
             </View>
         </Layer>
     );
@@ -479,28 +622,29 @@ function NotificationPrompt(props: PromptProps) {
     const {settings} = request;
     const insets = useInsets();
     const top = settings.position === "top";
-    const {drag, panHandlers} = useSwipeAway(props, {direction: top ? -1 : 1, distance: 40, takesTouch: false});
+    const swipe = useSwipeAway(props, {direction: top ? -1 : 1, distance: 40, takesTouch: false});
     const slide = progress.interpolate({inputRange: [0, 1], outputRange: [top ? -NOTICE_TRAVEL : NOTICE_TRAVEL, 0]});
     const flipped = isFlipped(view);
     const flexDirection = flipped ? "row-reverse" : "row";
+    // No Android o blur seria do app inteiro, que aqui continua em uso.
+    const effect = useEffectHere(Platform.OS === "ios" ? (settings.backgroundEffect ?? "none") : "none");
+    const radius = settings.cornerRadius ?? RADIUS;
     const text = {textAlign: flipped ? "right" : "left", writingDirection: view.rtl ? "rtl" : "ltr"} as const;
     return (
         <Overlay modal={false}>
             <View style={[styles.layer, top ? styles.noticeTop : styles.bottom]} pointerEvents="box-none">
                 <Animated.View
-                    {...panHandlers}
+                    {...swipe.panHandlers}
                     accessibilityLiveRegion="polite"
                     onAccessibilityEscape={() => leave("back")}
                     style={[
                         styles.notice,
                         top ? {marginTop: insets.top + 8} : {marginBottom: insets.bottom + 8},
-                        {
-                            borderRadius: settings.cornerRadius,
-                            backgroundColor: view.colors.background,
-                            borderColor: view.dark ? "#38383A" : "#E5E5EA",
-                            transform: [{translateY: Animated.add(slide, drag)}],
-                        },
+                        {borderRadius: radius, transform: [{translateY: Animated.add(slide, swipe.offset)}]},
+                        effect === "none" && [styles.noticeSolid, {backgroundColor: view.colors.background, borderColor: view.dark ? "#38383A" : "#E5E5EA"}],
+                        effect === "blur" && styles.noticeBlur,
                     ]}>
+                    <Effect view={view} closing={false} effect={effect} shape={{borderRadius: radius, borderCurve: "continuous"}} />
                     <Pressable onPress={() => leave("accept", "body")} accessibilityRole="button" style={[styles.noticeRow, {flexDirection}]}>
                         <Icon view={view} size={40} />
                         <View style={styles.share}>
@@ -514,30 +658,32 @@ function NotificationPrompt(props: PromptProps) {
                             ) : null}
                         </View>
                     </Pressable>
-                    <View style={[styles.noticeActions, {flexDirection}]}>
+                    <SwipeButtons swipe={swipe} style={[styles.noticeActions, {flexDirection}]}>
                         {request.hasNotNow && (
                             <Fading gone={notNowGone} style={styles.share}>
-                                <Pressable
+                                <PromptButton
+                                    kind="text"
+                                    compact
+                                    label={notNowLabel(props)}
                                     onPress={() => leave("not_now")}
                                     disabled={lockedFor > 0}
-                                    accessibilityRole="button"
-                                    style={({pressed}) => [styles.noticeButton, (pressed || lockedFor > 0) && styles.pressed]}>
-                                    <Text style={[styles.noticeButtonText, {color: view.colors.not_now}]} numberOfLines={1} adjustsFontSizeToFit>
-                                        {notNowLabel(props)}
-                                    </Text>
-                                </Pressable>
+                                    textColor={view.colors.not_now}
+                                    dark={view.dark}
+                                />
                             </Fading>
                         )}
-                        <Pressable
+                        <PromptButton
+                            kind="filled"
+                            compact
+                            label={view.button}
                             onPress={() => leave("accept")}
-                            accessibilityRole="button"
-                            style={({pressed}) => [styles.noticeButton, styles.share, {backgroundColor: view.colors.button}, pressed && styles.pressed]}>
-                            <Text style={[styles.noticeButtonText, {color: view.colors.button_text}]} numberOfLines={1} adjustsFontSizeToFit>
-                                {view.button}
-                            </Text>
-                        </Pressable>
-                    </View>
-                    <CloseButton {...props} top={4} />
+                            color={view.colors.button}
+                            textColor={view.colors.button_text}
+                            dark={view.dark}
+                            style={styles.share}
+                        />
+                    </SwipeButtons>
+                    <CloseButton {...props} top={22} />
                 </Animated.View>
             </View>
         </Overlay>
@@ -546,7 +692,8 @@ function NotificationPrompt(props: PromptProps) {
 
 // ─── Só texto, com a cara do diálogo do sistema ─────────────────────────────────
 
-type SystemColors = {background: ColorValue; text: ColorValue; button: ColorValue; buttonText: ColorValue; icon: ColorValue};
+/** As dos botões ficam com eles, em utils/prompt-button. */
+type SystemColors = {background: ColorValue; text: ColorValue; message?: ColorValue; icon: ColorValue};
 
 /** No escuro, o fundo do pedido do Android é um cinza fixo. */
 const ANDROID_DARK_BACKGROUND = "#3C4043";
@@ -558,95 +705,141 @@ const ANDROID_DARK_BACKGROUND = "#3C4043";
 const androidDialogColors = (dark: boolean): SystemColors => {
     const api = Number(Platform.Version);
     if (api < 31) {
-        const pill = {button: "#DAE2FF", buttonText: "#1A1B21"};
         return dark
-            ? {...pill, background: ANDROID_DARK_BACKGROUND, text: "#E3E2E9", icon: "#96AAE4"}
-            : {...pill, background: "#EEEDF4", text: "#1A1B21", icon: "#495D92"};
+            ? {background: ANDROID_DARK_BACKGROUND, text: "#E3E2E9", icon: "#96AAE4"}
+            : {background: "#EEEDF4", text: "#1A1B21", icon: "#495D92"};
     }
     const color = (name: string) => PlatformColor(`@android:color/system_${name}`);
-    // Os botões são os mesmos nos dois temas.
-    const pill = {button: color("accent1_100"), buttonText: color("neutral1_900")};
     return dark
-        ? {...pill, background: ANDROID_DARK_BACKGROUND, text: color("neutral1_100"), icon: color("accent1_300")}
-        : {...pill, background: color(api < 34 ? "neutral1_50" : "surface_container_light"), text: color("neutral1_900"), icon: color("accent1_600")};
+        ? {background: ANDROID_DARK_BACKGROUND, text: color("neutral1_100"), icon: color("accent1_300")}
+        : {background: color(api < 34 ? "neutral1_50" : "surface_container_light"), text: color("neutral1_900"), icon: color("accent1_600")};
 };
 
-const IOS_DIALOG_COLORS: Record<"light" | "dark", SystemColors> = {
-    light: {background: "#F7F7F7", text: "#000000", button: "#E3E3E8", buttonText: "#000000", icon: "#0A84FF"},
-    dark: {background: "#1C1C1E", text: "#FFFFFF", button: "#3A3A3C", buttonText: "#FFFFFF", icon: "#0A84FF"},
+/** As cores do alerta do iPhone, medidas no iOS 27. O `background` é o de quem pede cor cheia: o do alerta é o vidro. */
+const IOS_ALERT_COLORS: Record<"light" | "dark", SystemColors> = {
+    light: {background: "#F2F2F7", text: "#000000", message: "rgba(0,0,0,0.5)", icon: "#0088FF"},
+    dark: {background: "#1C1C1E", text: "#FFFFFF", message: "rgba(235,235,245,0.6)", icon: "#0091FF"},
 };
+
+/** As do alerta de antes do iOS 26. Os botões são só letras, na cor do ícone. */
+const IOS_CLASSIC_COLORS: Record<"light" | "dark", SystemColors> = {
+    light: {background: "#F2F2F2", text: "#000000", icon: "#007AFF"},
+    dark: {background: "#1E1E1E", text: "#FFFFFF", icon: "#0A84FF"},
+};
+
+const systemColors = (dark: boolean): SystemColors =>
+    Platform.OS === "android" ? androidDialogColors(dark) : (LIQUID_GLASS ? IOS_ALERT_COLORS : IOS_CLASSIC_COLORS)[dark ? "dark" : "light"];
+
+/** Chinês, japonês e coreano. */
+const IDEOGRAM = /[\u1100-\u11FF\u2E80-\uD7FF\uF900-\uFAFF\uFF00-\uFFEF]/;
+/** Largura de cada letra num botão do alerta do iPhone (17 pontos): a média do grupo dela, medida na fonte do sistema. */
+const letterWidth = (letter: string): number => {
+    if (IDEOGRAM.test(letter)) return 17;
+    if (/[iljIíìîï|.,:;'’!\s]/.test(letter)) return 4.4;
+    if (/[frt()[\]-]/.test(letter)) return 6.3;
+    if (/[mwMW@%жмфшщыюЖМФШЩЫЮ]/.test(letter)) return 15;
+    return letter === letter.toLowerCase() ? 9.5 : 11.2;
+};
+/** Os dois botões cabem lado a lado? Como no alerta do iPhone: não cabendo, um embaixo do outro. */
+const fitSideBySide = (labels: string[], room: number, fontScale: number): boolean =>
+    labels.every((label) => [...label].reduce((sum, letter) => sum + letterWidth(letter), 0) * fontScale <= room);
 
 function TextDialogPrompt(props: PromptProps) {
-    const {request, view, progress, leave, lockedFor, notNowGone} = props;
+    const {request, view, leave, lockedFor, notNowGone} = props;
+    const {settings} = request;
     const insets = useInsets();
-    const {width, height} = useWindowDimensions();
+    const {width, height, fontScale} = useWindowDimensions();
     const ios = Platform.OS === "ios";
-    const look = ios ? iosDialog : androidDialog;
-    const system = ios ? IOS_DIALOG_COLORS[view.dark ? "dark" : "light"] : androidDialogColors(view.dark);
+    const classic = ios && !LIQUID_GLASS;
+    const look = !ios ? androidDialog : classic ? iosClassicDialog : iosDialog;
+    const system = systemColors(view.dark);
     // As cores do sistema; por cima, só as que alguém escolheu.
     const {chosen} = view;
-    const background = chosen.background ?? system.background;
-    const button = chosen.button ?? system.button;
+    // O alerta do iPhone é de vidro (blur, antes do iOS 26). Cor de fundo escolhida sem efeito é cor cheia.
+    const effect = useEffectHere(settings.backgroundEffect ?? (ios && !chosen.background ? "glass" : "none"));
     const writingDirection = view.rtl ? "rtl" : "ltr";
-    const scale = progress.interpolate({inputRange: [0, 1], outputRange: [0.92, 1]});
+    const cardWidth = look.width(width);
+    // Com a contagem do "Agora não" no começo: os botões não trocam de lugar quando ela acaba.
+    const longest = [view.button, notNowLabel({view, lockedFor: Math.ceil(settings.notNow.delayMs / 1000)})];
+    const row = ios && request.hasNotNow && fitSideBySide(longest, cardWidth / 2 - look.labelMargin, fontScale);
 
-    const action = (label: string, exit: "accept" | "not_now", shape: StyleProp<ViewStyle>) => (
-        <Pressable
-            onPress={() => leave(exit)}
-            disabled={exit === "not_now" && lockedFor > 0}
-            accessibilityRole="button"
-            android_ripple={{color: "rgba(128,128,128,0.3)"}}
-            style={({pressed}) => [
-                look.button,
-                shape,
-                {backgroundColor: button},
-                ((ios && pressed) || (exit === "not_now" && lockedFor > 0)) && styles.pressed,
-            ]}>
-            <Text style={[look.buttonText, {color: (exit === "accept" ? chosen.button_text : chosen.not_now) ?? system.buttonText}]}>{label}</Text>
-        </Pressable>
+    const action = (label: string, exit: "accept" | "not_now") => {
+        const locked = exit === "not_now" && lockedFor > 0;
+        const textColor = exit === "accept" ? chosen.button_text : chosen.not_now;
+        if (!classic) {
+            return (
+                <PromptButton
+                    kind="system"
+                    label={label}
+                    onPress={() => leave(exit)}
+                    disabled={locked}
+                    color={chosen.button}
+                    textColor={textColor}
+                    dark={view.dark}
+                    place={!request.hasNotNow ? "alone" : row ? "row" : exit === "accept" ? "first" : "last"}
+                />
+            );
+        }
+        // Antes do iOS 26 o botão do alerta é uma linha do cartão, que o SwiftUI não tem fora do alerta.
+        return (
+            <Pressable
+                onPress={() => leave(exit)}
+                disabled={locked}
+                accessibilityRole="button"
+                style={({pressed}) => [iosClassicDialog.button, {backgroundColor: pressed ? "rgba(120,120,128,0.2)" : chosen.button}, locked && styles.pressed]}>
+                <Text style={[iosClassicDialog.buttonText, {color: textColor ?? system.icon}]}>{label}</Text>
+            </Pressable>
+        );
+    };
+    // Sem ícone, o título fica na altura do X.
+    const side = ios && !classic ? (isFlipped(view) ? styles.closeLeft : styles.closeRight) : [styles.closeLeft, styles.closeRight];
+    const besideClose = settings.closeButton && view.icon === "none" && side;
+    // Antes do iOS 26, um fio separa os botões.
+    const line = classic && {borderColor: view.dark ? "rgba(84,84,88,0.65)" : "rgba(60,60,67,0.29)"};
+    const between = classic && request.hasNotNow && [line, row ? styles.lineLeft : styles.lineTop];
+    const main = (
+        <View key="main" style={[row && styles.share, row && between]}>
+            {action(view.button, "accept")}
+        </View>
     );
     const notNow = request.hasNotNow && (
-        <Fading gone={notNowGone} style={ios && styles.share}>
-            {action(notNowLabel(props), "not_now", ios ? undefined : androidDialog.last)}
-        </Fading>
+        <View key="not_now" style={[row && styles.share, !row && between]}>
+            <Fading gone={notNowGone}>{action(notNowLabel(props), "not_now")}</Fading>
+        </View>
     );
-    const main = action(view.button, "accept", ios ? styles.share : request.hasNotNow ? androidDialog.first : undefined);
     return (
         <Layer onBack={() => leave("back")}>
-            <Backdrop {...props} />
-            <View style={[styles.center, centered(insets)]} pointerEvents="box-none">
-                <Animated.View
-                    style={[
-                        look.card,
-                        {
-                            width: Math.min(width - 2 * look.margin, look.maxWidth),
-                            maxHeight: height - insets.top - insets.bottom - 48,
-                            backgroundColor: background,
-                            opacity: progress,
-                            transform: [{scale}],
-                        },
-                    ]}>
+            <Backdrop {...props} effect={effect} />
+            <View style={dialogPlace(settings.position, insets)} pointerEvents="box-none">
+                <Card
+                    {...props}
+                    effect={effect}
+                    background={chosen.background ?? system.background}
+                    radius={look.radius}
+                    width={cardWidth}
+                    maxHeight={height - insets.top - insets.bottom - 48}>
                     <Scrolling style={look.body}>
                         {view.icon === "bell" ? (
                             <Image source={BELL} style={[look.icon, {tintColor: chosen.icon ?? system.icon}]} accessible={false} />
                         ) : (
                             <Icon view={view} size={40} />
                         )}
-                        <Text accessibilityRole="header" style={[look.title, {color: chosen.title ?? system.text, writingDirection}]}>
+                        <Text accessibilityRole="header" style={[look.title, besideClose, {color: chosen.title ?? system.text, writingDirection}]}>
                             {view.titleParts.map((part, index) => (
                                 <Text key={index} style={part.app && !ios && styles.strong}>
                                     {part.text}
                                 </Text>
                             ))}
                         </Text>
-                        {view.message ? <Text style={[look.message, {color: chosen.message ?? system.text, writingDirection}]}>{view.message}</Text> : null}
+                        {view.message ? (
+                            <Text style={[look.message, {color: chosen.message ?? chosen.title ?? system.message ?? system.text, writingDirection}]}>
+                                {view.message}
+                            </Text>
+                        ) : null}
                     </Scrolling>
-                    <View style={look.actions}>
-                        {ios ? notNow : main}
-                        {ios ? main : notNow}
-                    </View>
-                    <CloseButton {...props} top={8} />
-                </Animated.View>
+                    <View style={[look.actions, line, row && styles.row]}>{row ? [notNow, main] : [main, notNow]}</View>
+                    <CloseButton {...props} top={26} />
+                </Card>
             </View>
         </Layer>
     );
@@ -659,7 +852,10 @@ const fitsSystemAlert = ({settings}: PushPromptRequest, view: PushPromptView): b
     settings.notNow.delayMs === 0 &&
     settings.autoHideMs === 0 &&
     !settings.closeButton &&
-    settings.theme === "auto" &&
+    settings.overlayOpacity === undefined &&
+    settings.overlayBlur === 0 &&
+    (settings.backgroundEffect === undefined || settings.backgroundEffect === "glass") &&
+    (settings.position === "auto" || settings.position === "center") &&
     view.icon === "none" &&
     Object.keys(view.chosen).length === 0;
 
@@ -676,7 +872,9 @@ function SystemAlert({request, view}: Pick<PromptProps, "request" | "view">) {
             },
         });
         const main = button(view.button, "accept");
-        showSystemAlert(view.title, view.message || undefined, request.hasNotNow ? [button(view.notNow, "not_now"), main] : [main]);
+        showSystemAlert(view.title, view.message || undefined, request.hasNotNow ? [button(view.notNow, "not_now"), main] : [main], {
+            userInterfaceStyle: request.settings.theme === "auto" ? undefined : request.settings.theme,
+        });
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
     return null;
@@ -715,6 +913,7 @@ function useElapsed(request: PushPromptRequest, marks: number[]): number {
 function AnimatedPrompt({request, view}: Pick<PromptProps, "request" | "view">) {
     const {type, notNow, autoHideMs, dismissible} = request.settings;
     const progress = useRef(new Animated.Value(0)).current;
+    const [closing, setClosing] = useState(false);
 
     useEffect(() => {
         if (type !== "notification") Keyboard.dismiss();
@@ -743,6 +942,7 @@ function AnimatedPrompt({request, view}: Pick<PromptProps, "request" | "view">) 
         // Com o "Agora não" ainda travado, só o botão principal (ou o tempo do convite) tira ele da tela.
         if (lockedFor > 0 && exit !== "accept" && exit !== "timer") return false;
         if (!leavePushPrompt(request, exit, source)) return false;
+        setClosing(true);
         Animated.timing(progress, {toValue: 0, duration: EXIT_MS, useNativeDriver: true}).start();
         // Pelo relógio, e não no fim da animação: numa tela refeita no meio da saída ele não vem.
         setTimeout(() => pushPromptGone(request), EXIT_MS);
@@ -764,6 +964,7 @@ function AnimatedPrompt({request, view}: Pick<PromptProps, "request" | "view">) 
             leave={leave}
             lockedFor={lockedFor}
             notNowGone={hidesNotNowAt > 0 && elapsed >= hidesNotNowAt}
+            closing={closing}
         />
     );
 }
@@ -847,12 +1048,22 @@ const styles = StyleSheet.create({
         alignItems: "center",
         justifyContent: "flex-end",
     },
+    atTop: {
+        flex: 1,
+        alignItems: "center",
+    },
     share: {
         flex: 1,
     },
     scroll: {
         flexGrow: 0,
         flexShrink: 1,
+    },
+    /** Sem cortar: o vidro e a sombra dos botões passam da beira. */
+    swipeButtons: {
+        flexGrow: 0,
+        flexShrink: 0,
+        overflow: "visible",
     },
     invisible: {
         opacity: 0,
@@ -862,6 +1073,21 @@ const styles = StyleSheet.create({
     },
     strong: {
         fontWeight: "700",
+    },
+    row: {
+        flexDirection: "row",
+    },
+    closeLeft: {
+        paddingLeft: 20,
+    },
+    closeRight: {
+        paddingRight: 20,
+    },
+    lineLeft: {
+        borderLeftWidth: StyleSheet.hairlineWidth,
+    },
+    lineTop: {
+        borderTopWidth: StyleSheet.hairlineWidth,
     },
     picture: {
         width: "100%",
@@ -898,19 +1124,6 @@ const styles = StyleSheet.create({
         alignItems: "center",
         gap: 12,
     },
-    close: {
-        position: "absolute",
-        width: 36,
-        height: 36,
-        borderRadius: 18,
-        alignItems: "center",
-        justifyContent: "center",
-    },
-    closeText: {
-        fontSize: 26,
-        lineHeight: 30,
-        fontWeight: "300",
-    },
 
     // folha de baixo
     sheet: {
@@ -937,7 +1150,7 @@ const styles = StyleSheet.create({
     },
     sheetActions: {
         paddingHorizontal: 24,
-        marginTop: 24,
+        paddingTop: 24,
     },
 
     // tela inteira
@@ -969,8 +1182,13 @@ const styles = StyleSheet.create({
     },
 
     // cartão no meio
-    card: {
+    clip: {
         overflow: "hidden",
+    },
+    shrink: {
+        flexShrink: 1,
+    },
+    card: {
         elevation: 12,
     },
     dialogBody: {
@@ -1003,6 +1221,12 @@ const styles = StyleSheet.create({
         maxWidth: 480,
         padding: 14,
         gap: 12,
+    },
+    noticeBlur: {
+        borderCurve: "continuous",
+        boxShadow: "0 6px 16px rgba(0,0,0,0.18)",
+    },
+    noticeSolid: {
         borderWidth: StyleSheet.hairlineWidth,
         elevation: 12,
         shadowColor: "#000000",
@@ -1043,51 +1267,49 @@ const styles = StyleSheet.create({
         alignItems: "center",
         gap: 8,
     },
-    noticeButton: {
-        minHeight: 40,
-        borderRadius: 20,
-        paddingHorizontal: 14,
-        paddingVertical: 8,
-        alignItems: "center",
-        justifyContent: "center",
-    },
-    noticeButtonText: {
-        fontSize: 14,
-        fontWeight: "600",
-        textAlign: "center",
-    },
 });
 
 /** Medidas do pedido de permissão do Android 16 (tela de 411 de largura). */
 const androidDialog = {
-    margin: 26.7,
-    maxWidth: 400,
+    width: (screen: number) => Math.min(screen * 0.87, 400),
+    radius: 28,
+    labelMargin: 0,
     ...StyleSheet.create({
-        card: {borderRadius: 28, overflow: "hidden"},
         body: {alignItems: "center", paddingHorizontal: 24, paddingTop: 24},
         icon: {width: 32, height: 32},
-        title: {fontSize: 20, lineHeight: 24, textAlign: "center", marginTop: 16},
+        title: {fontSize: 20, lineHeight: 24, textAlign: "center", marginTop: 15},
         message: {fontSize: 14, lineHeight: 20, textAlign: "center", marginTop: 12},
         actions: {paddingHorizontal: 24, paddingTop: 26, paddingBottom: 24, gap: 4},
-        button: {minHeight: 56, borderRadius: 12, paddingHorizontal: 16, paddingVertical: 8, alignItems: "center", justifyContent: "center", overflow: "hidden"},
-        first: {borderBottomLeftRadius: 4, borderBottomRightRadius: 4},
-        last: {borderTopLeftRadius: 4, borderTopRightRadius: 4},
-        buttonText: {fontSize: 14, lineHeight: 20, textAlign: "center"},
     }),
 };
 
-/** Medidas do alerta do iOS 27. */
+/** Medidas do alerta do iOS 27, tiradas da foto (3 pixels por ponto). */
 const iosDialog = {
-    margin: 40,
-    maxWidth: 320,
+    width: (screen: number) => Math.min(screen - 80, 320),
+    radius: 34,
+    /** O que não é letra em meio cartão: a beira, o meio vão e as folgas do botão. */
+    labelMargin: 44,
     ...StyleSheet.create({
-        card: {borderRadius: 34, overflow: "hidden"},
-        body: {alignItems: "flex-start", paddingHorizontal: 26, paddingTop: 22},
-        icon: {width: 32, height: 32},
+        body: {alignItems: "flex-start", paddingHorizontal: 30, paddingTop: 64 / 3},
+        icon: {width: 32, height: 32, marginBottom: 12},
         title: {width: "100%", fontSize: 17, lineHeight: 22, fontWeight: "600"},
-        message: {width: "100%", fontSize: 17, lineHeight: 22, marginTop: 8},
-        actions: {flexDirection: "row", gap: 8, padding: 14, paddingTop: 20},
-        button: {minHeight: 48, borderRadius: 24, paddingHorizontal: 12, paddingVertical: 8, alignItems: "center", justifyContent: "center"},
-        buttonText: {fontSize: 17, lineHeight: 22, fontWeight: "500", textAlign: "center"},
+        message: {width: "100%", fontSize: 15, lineHeight: 20, marginTop: 16 / 3},
+        actions: {gap: 8, padding: 16, paddingTop: 58 / 3},
+    }),
+};
+
+/** O de antes do iOS 26. */
+const iosClassicDialog = {
+    width: (screen: number) => Math.min(screen - 48, 270),
+    radius: 14,
+    labelMargin: 16,
+    ...StyleSheet.create({
+        body: {alignItems: "center", paddingHorizontal: 16, paddingTop: 19, paddingBottom: 20},
+        icon: {width: 32, height: 32, marginBottom: 10},
+        title: {width: "100%", fontSize: 17, lineHeight: 22, fontWeight: "600", textAlign: "center"},
+        message: {width: "100%", fontSize: 13, lineHeight: 18, textAlign: "center", marginTop: 3},
+        actions: {borderTopWidth: StyleSheet.hairlineWidth},
+        button: {minHeight: 44, paddingHorizontal: 8, paddingVertical: 11, alignItems: "center", justifyContent: "center"},
+        buttonText: {fontSize: 17, lineHeight: 22, textAlign: "center"},
     }),
 };

@@ -115,6 +115,58 @@ describe("opções", () => {
         expect(resolvePushPrompt([{type: "dialog-text", image_url}]).imageUrl).toBeUndefined();
     });
 
+    test("posição: aviso no alto ou embaixo; diálogo no meio; só texto onde o celular põe o dele", () => {
+        const place = (type: "notification" | "dialog" | "dialog-text", position?: unknown) =>
+            resolvePushPrompt([{type, position} as never]).position;
+        expect(place("notification")).toBe("top");
+        expect(place("notification", "bottom")).toBe("bottom");
+        expect(place("notification", "center")).toBe("top");
+        expect(place("dialog")).toBe("center");
+        expect(place("dialog-text")).toBe("auto");
+        for (const position of ["auto", "top", "center", "bottom"]) {
+            expect(place("dialog", position)).toBe(position as never);
+            expect(place("dialog-text", position)).toBe(position as never);
+        }
+        expect(place("dialog", "left")).toBe("center");
+    });
+
+    test("efeito do fundo e desfoque atrás: só o que existe, e o escuro do só texto é o do celular", () => {
+        const look = (config: unknown) => {
+            const {backgroundEffect, overlayBlur, overlayOpacity} = resolvePushPrompt([config as never]);
+            return [backgroundEffect, overlayBlur, overlayOpacity];
+        };
+        expect(look({type: "bottomsheet"})).toEqual([undefined, 0, 0.5]);
+        expect(look({type: "dialog-text"})).toEqual([undefined, 0, undefined]);
+        expect(look({type: "dialog", background_effect: "none"})).toEqual(["none", 0, 0.5]);
+        // Vidro e blur ficam cinza com o app escuro demais atrás.
+        for (const effect of ["blur", "glass"]) expect(look({type: "dialog", background_effect: effect})).toEqual([effect, 0, undefined]);
+        expect(look({type: "dialog", background_effect: "glass", overlay_opacity: 0.4})).toEqual(["glass", 0, 0.4]);
+        expect(look({type: "dialog", background_effect: "vidro", overlay_blur: -5})).toEqual([undefined, 0, 0.5]);
+        expect(look({type: "dialog-text", overlay_blur: "40", overlay_opacity: 0.3})).toEqual([undefined, 40, 0.3]);
+        expect(look({type: "dialog", overlay_blur: 300})).toEqual([undefined, 100, 0.5]);
+    });
+
+    test("fundo e mensagem com vidro ou blur: só os de quem escolheu o efeito, ou de quem manda mais", () => {
+        const app = {type: "bottomsheet" as const, colors: {background: "#FFFFFF", message: "#8E8E93", button: "#FFD400"}, colors_dark: {background: "#101010"}};
+        const plain = resolvePushPrompt([{}, app]);
+        expect([plain.colors.background, plain.colorsDark.background]).toEqual(["#FFFFFF", "#101010"]);
+        const glass = resolvePushPrompt([{background_effect: "glass"}, app]);
+        expect([glass.colors, glass.colorsDark]).toEqual([{button: "#FFD400"}, {}]);
+        const tinted = resolvePushPrompt([{background_effect: "blur", colors: {background: "#0B57D0", message: "#FFFFFF"}}, app]);
+        expect([tinted.colors, tinted.colorsDark]).toEqual([{button: "#FFD400", background: "#0B57D0", message: "#FFFFFF"}, {}]);
+        // O app escolheu os dois, ou o efeito foi desligado de fora: a cor dele vale.
+        expect(resolvePushPrompt([{}, {...app, background_effect: "glass"}]).colors.background).toBe("#FFFFFF");
+        expect(resolvePushPrompt([{background_effect: "none"}, {...app, background_effect: "glass"}]).colors.background).toBe("#FFFFFF");
+    });
+
+    test("dialog-text: posição, fundo e escuro escolhidos para outro formato também não entram", () => {
+        const app = {type: "bottomsheet" as const, position: "bottom" as const, background_effect: "blur" as const, overlay_opacity: 0.8, overlay_blur: 30};
+        const look = ({position, backgroundEffect, overlayOpacity, overlayBlur}: ReturnType<typeof resolvePushPrompt>) => [position, backgroundEffect, overlayOpacity, overlayBlur];
+        expect(look(resolvePushPrompt([{type: "dialog-text"}, app]))).toEqual(["auto", undefined, undefined, 0]);
+        expect(look(resolvePushPrompt([{overlay_blur: 10}, {type: "dialog-text", position: "top"}, app]))).toEqual(["top", undefined, undefined, 10]);
+        expect(look(resolvePushPrompt([{type: "dialog"}, app]))).toEqual(["bottom", "blur", 0.8, 30]);
+    });
+
     test("telas: a rota como o RouteTracker guarda", () => {
         expect(normalizeRoute("/datas")).toBe("datas");
         expect(normalizeRoute("/")).toBe("index");

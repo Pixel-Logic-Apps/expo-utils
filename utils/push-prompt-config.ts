@@ -13,8 +13,9 @@ const SHOW_ON = ["entry", "open", "manual"] as const;
 const IMAGE_FIT = ["cover", "contain"] as const;
 const ICONS = ["bell", "app", "none"] as const;
 const THEMES = ["auto", "light", "dark"] as const;
-const POSITIONS = ["top", "bottom"] as const;
+const POSITIONS = ["auto", "top", "center", "bottom"] as const;
 const LAYOUTS = ["stacked", "row"] as const;
+const EFFECTS = ["none", "blur", "glass"] as const;
 const WHEN_BLOCKED = ["settings", "skip"] as const;
 
 export type PushPromptShowOn = (typeof SHOW_ON)[number];
@@ -42,10 +43,17 @@ export interface PushPromptSettings {
     colors: PushPromptColors;
     colorsDark: PushPromptColors;
     theme: (typeof THEMES)[number];
+    /** Já resolvida para o formato: `auto` só sobra no dialog-text (quem sabe o celular é quem desenha). */
     position: (typeof POSITIONS)[number];
     buttonsLayout: (typeof LAYOUTS)[number];
-    cornerRadius: number;
-    overlayOpacity: number;
+    /** Sem valor, a do formato (utils/push-prompt-modal.tsx). */
+    cornerRadius?: number;
+    /** Sem valor, o do formato: vidro no dialog-text do iPhone (que imita o alerta do sistema), cor cheia no resto. */
+    backgroundEffect?: (typeof EFFECTS)[number];
+    /** Sem valor, o do diálogo do sistema em cada celular (dialog-text, vidro e blur). */
+    overlayOpacity?: number;
+    /** 0 a 100. */
+    overlayBlur: number;
     showDelayMs: number;
     minOpens: number;
     minIntervalMs: number;
@@ -70,6 +78,7 @@ const oneOf =
     (value) =>
         options.includes(value as T) ? (value as T) : undefined;
 const typeName = oneOf(TYPES);
+const effectName = oneOf(EFFECTS);
 const flag: Read<boolean> = (value) => (typeof value === "boolean" ? value : undefined);
 const text: Read<string> = (value) => (typeof value === "string" && value.trim() ? value : undefined);
 /** Número que não é negativo; "5" (texto no JSON) também vale. */
@@ -82,6 +91,11 @@ const fraction: Read<number> = (value) => {
     const number = amount(value);
     return number !== undefined && number <= 1 ? number : undefined;
 };
+/** De 0 a 100; mais que isso vale 100. */
+const percent: Read<number> = (value) => {
+    const number = amount(value);
+    return number === undefined ? undefined : Math.min(number, 100);
+};
 /** Tamanho de letra: 0 esconderia o texto. */
 const size: Read<number> = (value) => amount(value) || undefined;
 /** Só https: http não carrega nos dois sistemas. */
@@ -93,6 +107,12 @@ const routes: Read<string[]> = (value) => {
 const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 const COLOR_KEYS = ["button", "button_text", "background", "title", "message", "not_now", "icon", "icon_background"] as const;
 const TEXT_KEYS = ["title", "message", "button_text", "not_now_text", "settings_title", "settings_message", "settings_button_text"] as const;
+
+/** O aviso fica no alto ou embaixo; os diálogos, em qualquer um dos três; o só texto segue o diálogo do celular se ninguém disser. */
+const placeOf = (type: PushPromptType, asked?: PushPromptSettings["position"]): PushPromptSettings["position"] => {
+    if (type === "notification") return asked === "bottom" ? "bottom" : "top";
+    return asked ?? (type === "dialog-text" ? "auto" : "center");
+};
 
 /** A rota como o RouteTracker guarda: "/datas" e "datas" são a mesma, "/" é "index", "/noticias/1" é "noticias-1". */
 export const normalizeRoute = (route: unknown): string | undefined => {
@@ -148,10 +168,22 @@ export function resolvePushPrompt(layers: Layer[], {opensByItself = true}: {open
     const seconds = (key: keyof PushPromptConfig, fallback: number) => (read(key, amount) ?? fallback) * 1000;
 
     const type = read("type", typeName) ?? "native";
-    // O dialog-text imita o diálogo do sistema: texto, cor e ícone de uma camada mais fraca que a que o escolheu foram pensados
-    // para outro formato (o botão amarelo da folha do app) e não entram.
+    // O dialog-text imita o diálogo do sistema: texto, cor, ícone, posição e fundo de uma camada mais fraca que a que o escolheu
+    // foram pensados para outro formato (o botão amarelo da folha do app) e não entram.
     const chosenAt = layers.findIndex((layer) => isObject(layer) && typeName(layer.type) !== undefined);
     const looks = type === "dialog-text" ? layers.slice(0, chosenAt + 1) : layers;
+    // Fundo e mensagem pensados para o convite de cor cheia: um taparia o vidro e a outra, um cinza, sumiria nele. Só valem os de
+    // quem escolheu o efeito, ou de quem manda mais que ele.
+    const backgroundEffect = read("background_effect", effectName, looks);
+    const effectAt = layers.findIndex((layer) => isObject(layer) && effectName(layer.background_effect) !== undefined);
+    const withEffect = backgroundEffect === "blur" || backgroundEffect === "glass";
+    const colorsOf = (key: "colors" | "colors_dark"): PushPromptColors => {
+        const colors = readColors(looks, key);
+        if (!withEffect) return colors;
+        const {background, message} = readColors(looks.slice(0, effectAt + 1), key);
+        const {background: _background, message: _message, ...others} = colors;
+        return {...others, ...(background && {background}), ...(message && {message})};
+    };
     const showOn = read("show_on", oneOf(SHOW_ON)) ?? (!opensByItself ? "manual" : type === "native" ? "open" : "entry");
     return {
         type,
@@ -176,14 +208,15 @@ export function resolvePushPrompt(layers: Layer[], {opensByItself = true}: {open
         imageHeight: read("image_height", amount),
         imageFit: read("image_fit", oneOf(IMAGE_FIT)) ?? "cover",
         icon: read("icon", oneOf(ICONS), looks),
-        colors: readColors(looks, "colors"),
-        colorsDark: readColors(looks, "colors_dark"),
+        colors: colorsOf("colors"),
+        colorsDark: colorsOf("colors_dark"),
         theme: read("theme", oneOf(THEMES)) ?? "auto",
-        position: read("position", oneOf(POSITIONS)) ?? "top",
+        position: placeOf(type, read("position", oneOf(POSITIONS), looks)),
         buttonsLayout: read("buttons_layout", oneOf(LAYOUTS)) ?? "stacked",
-        cornerRadius: read("corner_radius", amount) ?? 28,
-        // O diálogo do Android escurece 60%.
-        overlayOpacity: read("overlay_opacity", fraction) ?? (type === "dialog-text" ? 0.6 : 0.5),
+        cornerRadius: read("corner_radius", amount),
+        backgroundEffect,
+        overlayOpacity: read("overlay_opacity", fraction, looks) ?? (type === "dialog-text" || withEffect ? undefined : 0.5),
+        overlayBlur: read("overlay_blur", percent, looks) ?? 0,
         showDelayMs: seconds("show_delay_seconds", 0),
         minOpens: Math.max(1, Math.floor(read("min_opens", amount) ?? 1)),
         minIntervalMs: (read("min_interval_hours", amount) ?? 0) * 3_600_000,

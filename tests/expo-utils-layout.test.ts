@@ -44,6 +44,7 @@ mock.module("../utils/modal-promotional-content", () => ({
     usePromotional: () => ({visible: false, show: () => after.push("promoção"), hide: stub()}),
 }));
 mock.module("../utils/retention-modal", () => ({RetentionModalSlot: () => null}));
+mock.module("../utils/blur-surface", () => ({BlurBehind: () => null}));
 mock.module("../utils/push-prompt", () => ({setPushPromptDefaults: (defaults: any) => pushDefaults.push(defaults)}));
 mock.module("../utils/use-config-version", () => ({useConfigVersion: () => 0}));
 

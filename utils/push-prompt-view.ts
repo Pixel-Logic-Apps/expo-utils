@@ -38,6 +38,8 @@ export interface PushPromptView {
 
 const LIGHT = {background: "#FFFFFF", title: "#000000", message: "#666666", accent: "#1582EC"};
 const DARK = {background: "#1C1C1E", title: "#FFFFFF", message: "#A1A1A6", accent: "#0A84FF"};
+/** No vidro e no blur a cor do app aparece por baixo: a mensagem é mais forte. */
+const ON_EFFECT = {light: "#47474D", dark: "#D1D1D6"};
 
 /**
  * A 1ª letra é árabe ou hebraica. Pelo texto, e não pela língua do celular: sem tradução para o hebraico, ele mostra o inglês.
@@ -84,8 +86,8 @@ const chosenColors = ({colors, colorsDark}: PushPromptSettings, dark: boolean): 
     return {...brand, ...colorsDark};
 };
 
-const buildColors = (chosen: PushPromptColors, dark: boolean, seedColor?: string): Required<PushPromptColors> => {
-    const base = dark ? DARK : LIGHT;
+const buildColors = (chosen: PushPromptColors, dark: boolean, withEffect: boolean, seedColor?: string): Required<PushPromptColors> => {
+    const base = {...(dark ? DARK : LIGHT), ...(withEffect && {message: ON_EFFECT[dark ? "dark" : "light"]})};
     const brand = seedColor && HEX.test(seedColor) ? seedColor : base.accent;
     const background = chosen.background ?? base.background;
     const title = chosen.title ?? (chosen.background ? on(background) : base.title);
@@ -157,7 +159,7 @@ export function buildPushPromptView({settings, permission, os, language, appName
         rtl: STARTS_RTL.test(texts.title.split("{app}").join("")),
         dark,
         icon: settings.icon ?? (settings.type === "notification" ? "app" : system && ios ? "none" : "bell"),
-        colors: buildColors(chosen, dark, seedColor),
+        colors: buildColors(chosen, dark, settings.backgroundEffect === "blur" || settings.backgroundEffect === "glass", seedColor),
         chosen,
     };
 }

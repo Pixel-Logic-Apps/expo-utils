@@ -1162,8 +1162,8 @@ O sistema só pergunta 2 vezes no Android (13 em diante) e 1 no iPhone. Com o `p
 | `notification` | aviso no alto (ou embaixo) da tela, com a cara de uma notificação; o app continua usável, e o aviso sai sozinho em 10 s |
 | `bottomsheet` | folha de baixo, que fecha arrastando |
 | `fullscreen` | tela inteira |
-| `dialog` | cartão no meio, com imagem ou ícone |
-| `dialog-text` | só texto, igual ao diálogo do sistema. No iPhone é o próprio alerta do sistema, enquanto não houver tempo, cor, ícone ou X configurado. Texto, cor e ícone que o app definiu para outro formato não entram: ponha junto do `type` os que quiser mudar |
+| `dialog` | cartão com imagem ou ícone, no meio, embaixo ou no alto da tela (`position`) |
+| `dialog-text` | só texto, igual ao diálogo do sistema, e no lugar em que o celular põe o dele (Xiaomi, embaixo; Android puro, no meio) ou onde o `position` disser. No iPhone é o próprio alerta do sistema, no tema do celular ou no do `theme`; com uma opção que ele não tem (tempo, cor, ícone, X, outra posição ou outro fundo), a lib desenha um igual, de vidro, com os botões do sistema. Texto, cor, ícone, posição e fundo que o app definiu para outro formato não entram: ponha junto do `type` os que quiser mudar |
 
 ```json
 "push_prompt": {
@@ -1187,7 +1187,7 @@ Não há linha nova no app: quem desenha é o `AskForReviewOverlay`, que o `Expo
 | Fechar | `dismissible` (toque fora, arrastar e Voltar) · `close_button` (X) · `auto_hide_seconds` (fecha sozinho) |
 | Quando aparece | `show_on` (`entry` toda entrada no app, `open` só ao abrir do zero, `manual` só quando o app chama) · `show_delay_seconds` · `min_opens` · `min_interval_hours` · `min_away_seconds` · `max_shows` · `screens` · `when_blocked` (`skip`: não convida quem só liga nos ajustes) |
 | Textos | `title`, `message`, `button_text` e os de quem só liga nos ajustes (`settings_title`, `settings_message`, `settings_button_text`); por língua em `texts`; `{app}` vira o nome do app. Sem nada, os da lib, em 12 línguas. `language` força uma língua (app que só tem português) |
-| Visual | `image_url` (https), `image_height`, `image_fit` · `icon` (`bell`, `app`, `none`) · `colors` e `colors_dark` · `theme` · `title_size` e `message_size` · `position` (aviso no alto ou embaixo) · `buttons_layout` · `corner_radius` · `overlay_opacity` |
+| Visual | `image_url` (https), `image_height`, `image_fit` · `icon` (`bell`, `app`, `none`) · `colors` e `colors_dark` · `theme` · `title_size` e `message_size` · `position` (aviso: `top` ou `bottom`; diálogos, 1.16.0+: `center`, `bottom`, `top` ou `auto`, que segue o celular) · `buttons_layout` · `corner_radius` · `background_effect` (`none`, `blur` ou `glass`) · `overlay_opacity` (escuro atrás) · `overlay_blur` (desfoque atrás, de 0 a 100) |
 
 - **Quem vence, campo a campo:** a chamada do app, o Remote Config, o que o app definiu, o padrão da lib. Valor inválido conta como ausente.
 - **Vez dele na abertura:** depois do formulário do UMP e do ATT (em qualquer `dialogOrder`), do splash e da tela cheia da entrada. **Nenhum anúncio espera pelo convite**, nem o formulário e o ATT que os liberam: é ele que espera, até 4 s pelo intersticial que está carregando e, na volta ao app, o app open. O `askForPushPermission` chamado no meio da abertura também espera o formulário e o ATT.
@@ -1196,6 +1196,57 @@ Não há linha nova no app: quem desenha é o `AskForReviewOverlay`, que o `Expo
 - **Os segundos contam com o convite à vista** ("Agora não", `auto_hide_seconds`, `time_ms`): param com um anúncio por cima e com a pessoa fora do app.
 - **`entry` não conta como entrada** a volta de um link, da loja, dos ajustes ou de uma compra que o próprio app abriu. App que sai por outro caminho que não o `Linking` avisa com `noteAppExit()`.
 - `pushDialogOnOpen: false` continua valendo: o convite só aparece sozinho se o `show_on` disser `entry` ou `open`.
+
+**Receitas** (o valor do `push_prompt`; dá para juntar umas com as outras). Para ver na tela sem pedir nada ao sistema: `showPushPromptPreview({...})`.
+
+| Para ficar assim | Valor |
+|--|--|
+| o diálogo do sistema, direto | `{"type": "native"}` |
+| aviso no alto · embaixo | `{"type": "notification"}` · `{"type": "notification", "position": "bottom"}` |
+| folha de baixo | `{"type": "bottomsheet"}` |
+| folha de vidro no iPhone e com blur no Android | `{"type": "bottomsheet", "background_effect": "glass"}` |
+| folha com blur nos dois | `{"type": "bottomsheet", "background_effect": "blur"}` |
+| folha de cor cheia, com o app desfocado atrás | `{"type": "bottomsheet", "overlay_blur": 40}` |
+| tela inteira, com a imagem de ponta a ponta no alto | `{"type": "fullscreen", "image_url": "https://…", "image_height": 380}` |
+| cartão no meio · embaixo · no alto | `{"type": "dialog"}` · `{"type": "dialog", "position": "bottom"}` · `{"type": "dialog", "position": "top"}` |
+| cartão solto embaixo, com a imagem de ponta a ponta | `{"type": "dialog", "position": "bottom", "corner_radius": 38, "image_url": "https://…", "image_height": 204}` |
+| o alerta do sistema, com os nossos textos | `{"type": "dialog-text"}` |
+| igual ao alerta do sistema, com X e contagem | `{"type": "dialog-text", "close_button": true, "not_now_delay_seconds": 5}` |
+| "Agora não" que fica · que some em 8 s · preso por 5 s, com contagem · sem ele | `{"not_now_hide_seconds": 0}` · `{"not_now_hide_seconds": 8}` · `{"not_now_delay_seconds": 5}` · `{"not_now_enabled": false}` |
+| "Agora não" até a pessoa tocar nele 3 vezes | `{"not_now_limit": 3}` |
+| X no lugar do "Agora não" | `{"close_button": true, "not_now_enabled": false}` |
+| botões lado a lado (folha, tela inteira e cartão) | `{"buttons_layout": "row"}` |
+| ícone do app no lugar do sino · sem ícone | `{"icon": "app"}` · `{"icon": "none"}` |
+| outras cores, no claro e no escuro | `{"colors": {"button": "#FFD400", "button_text": "#1B1D22"}, "colors_dark": {"background": "#101010"}}` |
+| no máximo uma vez por dia, da 2ª abertura em diante | `{"min_interval_hours": 24, "min_opens": 2}` |
+
+**Imagem:** no `fullscreen` e no `dialog` ela vai de ponta a ponta, no alto. No `bottomsheet`, entra com margem e cantos redondos, abaixo da alça. O `notification` e o `dialog-text` não têm imagem.
+
+**Botões** (1.16.0+): os do sistema, e o X também, com a cor de `colors.button`.
+
+| | iPhone (SwiftUI) | Android (Material 3) |
+|--|--|--|
+| principal | o de vidro, do iOS 26 em diante; antes, o cheio | `Button` |
+| "Agora não" | só o texto | `TextButton` |
+| os dois do `dialog-text` | os do alerta do sistema; com `colors.button`, cheios dela | os do pedido de permissão; com `colors.button`, cheios dela |
+| X | redondo, com o desenho do sistema; de vidro por cima da imagem | `IconButton`; com fundo por cima da imagem |
+
+- **Texto comprido:** a letra diminui até 60% para caber numa linha; se nem assim couber, quebra em duas. Os do `dialog-text` só quebram, como os do sistema.
+- **Binário de antes do Expo 58.1.4 no iPhone, e do 58.1 no Android** (o OTA leva a lib nova para ele também): os botões são desenhados pela lib, com as mesmas medidas. No iPhone, até o 58.0 o SwiftUI não aparecia na camada em que o convite fica, e até o 58.1.3 arrastar a partir do botão podia contar como toque; no Android, o app podia cair e o toque se perdia.
+- **Arrastar a partir de um botão** (folha e aviso) fecha como em qualquer outro ponto, e não conta como toque nele.
+
+**Vidro e blur** (1.16.0+; `background_effect` é o fundo do convite; `overlay_blur` desfoca o app atrás dele):
+
+| | iPhone, iOS 26 em diante | iPhone antes disso | Android 12 em diante | Android mais antigo |
+|--|--|--|--|--|
+| `glass` | o vidro do sistema (Liquid Glass) | blur | blur | cor cheia |
+| `blur` | blur | blur | o app inteiro desfocado atrás e o convite translúcido | cor cheia |
+| `overlay_blur` | sim | sim | sim | não |
+
+- **Android:** quem desfoca é o `BlurBehind`, que o `ExpoUtilsLayout` e o `_layout` padrão já põem em volta das telas. Layout próprio sem ele fica na cor cheia: `<BlurBehind><Stack /></BlurBehind>`. O aviso (`notification`) não desfoca o app, que continua em uso, e fica na cor cheia.
+- **iPhone:** usa o `expo-glass-effect` (vem com o expo-router) e o `expo-blur`, se estiverem no binário; sem eles, cor cheia. Na tela inteira o vidro vira blur.
+- **Cores:** com `glass` ou `blur`, `colors.background` tinge o efeito. Ela e a `colors.message` só valem se vierem junto dele ou de quem manda mais: as que o app definiu para o convite de cor cheia não entram (o fundo taparia o vidro, e o cinza da mensagem sumiria nele).
+- **Escuro atrás, sem `overlay_opacity`:** com vidro ou blur é mais leve que os 50% de sempre, para o fundo não ficar cinza. No iPhone, 20% no tema claro e 48% no escuro, como no alerta do sistema; no Android, 25% e 40%.
 
 **No app:**
 
@@ -1216,7 +1267,7 @@ await whenPushPromptSettled(); // o que o app abre depois do convite da entrada
 showPushPromptPreview({type: "dialog-text", permission: "blocked", locale: "es"}); // só para ver: não pede, não conta, não registra
 ```
 
-**iPhone, por cima de tudo:** o convite usa o `FullWindowOverlay` do `react-native-screens` (todo app com expo-router já tem) e aparece também sobre as telas `modal`. Nessa camada, os botões só são o vidro do iOS 26 com o `expo-modules-core` 58.2.0 ou mais novo no binário; antes dele, são a cápsula de sempre.
+**iPhone, por cima de tudo:** o convite usa o `FullWindowOverlay` do `react-native-screens` (todo app com expo-router já tem) e aparece também sobre as telas `modal`.
 
 **iPhone (Apple 5.1.1(iv), P-001 do `POLICY-CHECKS.md`):** a tela antes do pedido não pode ter botão "Permitir" nem saída que adie o pedido, e a Apple já recusou app nosso por isso. Por isso o botão padrão no iPhone é "Continuar". O "Agora não" e o fechar por fora continuam ligados: para tirar os dois só no iPhone, use uma condição do Remote Config com `not_now_enabled: false` e `dismissible: false`.
 

@@ -5,6 +5,7 @@ import {View} from "react-native";
 import Utils, {initHotUpdater, expoUtilsWarn} from "expo-utils/utils/Utils";
 import {setupAppOpenListener} from "expo-utils/utils/appopen-ads";
 import AskForReviewOverlay, {AskForReviewEvents} from "expo-utils/utils/ask-for-review";
+import {BlurBehind} from "expo-utils/utils/blur-surface";
 import PromotionalContent, {usePromotional} from "expo-utils/utils/modal-promotional-content";
 import appConfig from "../../app.json";
 import appStrings from "../constants/Strings";
@@ -42,9 +43,12 @@ export default function RootLayout() {
 
     return (
         <>
-            <Stack screenOptions={{headerShown: false, contentStyle: {backgroundColor: "#FFFFFF"}}}>
-                <Stack.Screen name="index" />
-            </Stack>
+            {/* o que fica desfocado atrás do convite das notificações, no Android */}
+            <BlurBehind>
+                <Stack screenOptions={{headerShown: false, contentStyle: {backgroundColor: "#FFFFFF"}}}>
+                    <Stack.Screen name="index" />
+                </Stack>
+            </BlurBehind>
             <PromotionalContent visible={showPromo} onClose={hidePromoModal} />
             <AskForReviewOverlay
                 visible={showReviewOverlay}

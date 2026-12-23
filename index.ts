@@ -21,6 +21,7 @@ export {getPushPermission} from "./utils/push-status";
 export type {PushPermission} from "./utils/push-status";
 export {noteAppExit} from "./utils/app-exit";
 export {PushPromptSlot} from "./utils/push-prompt-modal";
+export {BlurBehind} from "./utils/blur-surface";
 export {logUtilsEvent, setUtilsUserId, setUtilsUserProperty} from "./utils/analytics";
 export type {AnalyticsParams} from "./utils/analytics";
 export {setRevenueCatAttributes, scheduleRcSync, getContextAttributes} from "./utils/attribution";

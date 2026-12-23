@@ -1,5 +1,5 @@
 import React from "react";
-import {ActivityIndicator, Platform, StyleSheet, Text as RNText, TouchableOpacity, View, type StyleProp, type ViewStyle} from "react-native";
+import {ActivityIndicator, Platform, StyleSheet, Text as RNText, TouchableOpacity, type StyleProp, type ViewStyle} from "react-native";
 import {requireOptionalNativeModule} from "expo";
 import {Button, Host, ProgressView, Text} from "@expo/ui/swift-ui";
 import {
@@ -35,12 +35,6 @@ import {
  */
 const NATIVE_GLASS =
     Platform.OS === "ios" && parseInt(String(Platform.Version), 10) >= 26 && requireOptionalNativeModule("ExpoUI") != null;
-/**
- * Fora de um view controller (`detached`), o SwiftUI só desenha a partir do expo-modules-core 58.2.0; antes, o botão some. A
- * versão que vale é a do binário, e não a do JS: o OTA leva JS novo para binário antigo.
- */
-const core = (globalThis as {expo?: {expoModulesCoreVersion?: {major: number; minor: number}}}).expo?.expoModulesCoreVersion;
-const DETACHED_GLASS = NATIVE_GLASS && core != null && (core.major > 58 || (core.major === 58 && core.minor >= 2));
 
 /** Cinza do secundário: o que o iOS desenha no `bordered` nativo (secondarySystemFill sobre o fundo). */
 export const GLASS_SECONDARY = {light: "#E9E9EB", dark: "#39393D"};
@@ -68,8 +62,6 @@ export interface GlassButtonProps {
     colorScheme?: "light" | "dark";
     /** direção do texto quando difere da do app (o modal de retenção em árabe) */
     rtl?: boolean;
-    /** o botão fica numa camada posta direto na janela (o `FullWindowOverlay` do convite das notificações) */
-    detached?: boolean;
 }
 
 export function GlassButton({
@@ -84,20 +76,19 @@ export function GlassButton({
     style,
     colorScheme,
     rtl,
-    detached = false,
 }: GlassButtonProps) {
     const dimmed = disabled && !busy;
     const press = disabled || busy ? NOOP : onPress;
     const textOnly = variant === "text";
 
-    if (detached ? DETACHED_GLASS : NATIVE_GLASS) {
+    if (NATIVE_GLASS) {
         const textModifiers = [
             foregroundStyle(textColor),
             lineLimit(numberOfLines),
             multilineTextAlignment("center" as const),
             ...(numberOfLines === 1 ? [minimumScaleFactor(0.6)] : []),
         ];
-        const glass = (
+        return (
             <Host
                 matchContents={{vertical: true}}
                 // O RN já posiciona o botão fora das barras do sistema. Sem isto o SwiftUI aplica a área segura de
@@ -107,7 +98,7 @@ export function GlassButton({
                 colorScheme={colorScheme}
                 {...(rtl === undefined ? {} : {layoutDirection: rtl ? ("rightToLeft" as const) : ("leftToRight" as const)})}
                 // minHeight: a altura nativa só chega depois do 1º layout do SwiftUI; sem isso o card pula
-                style={[textOnly ? styles.textHost : styles.host, !detached && style, dimmed && styles.nativeDimmed]}>
+                style={[textOnly ? styles.textHost : styles.host, style, dimmed && styles.nativeDimmed]}>
                 {textOnly ? (
                     <Button onPress={press} modifiers={[buttonStyle("plain"), swiftDisabled(dimmed)]}>
                         {/* área de toque = o retângulo todo (no `plain` só o conteúdo recebe toque) */}
@@ -135,20 +126,6 @@ export function GlassButton({
                     </Button>
                 )}
             </Host>
-        );
-        if (!detached) return glass;
-        // Fora de um view controller, o SwiftUI desenha e recebe o toque, mas o leitor de tela não o enxerga (visto no iOS 27.2):
-        // quem responde pelo botão é esta View.
-        return (
-            <View
-                accessible
-                accessibilityRole="button"
-                accessibilityLabel={label}
-                accessibilityState={{disabled, busy}}
-                onAccessibilityTap={press}
-                style={style}>
-                {glass}
-            </View>
         );
     }
 

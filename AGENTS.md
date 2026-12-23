@@ -114,12 +114,18 @@ em SDK de terceiro, leia o fonte de verdade (os `Pods/` e AARs dos apps locais),
   (`FullWindowOverlay` do react-native-screens), nao um `Modal` (o iOS so apresenta um, e o promo ficaria sem abrir). Ela
   fica por cima ate do anuncio de tela cheia: com um aberto, o convite se esconde (`isPushPromptCovered`). O
   `dialog-text` e o Alert do RN (`showSystemAlert`), que tem janela propria e so a pessoa fecha. Botao nessa camada e o
-  `GlassButton detached`: fora de um view controller, o SwiftUI some com expo-modules-core antes do 58.2.0 e, com ele,
-  aparece mas o leitor de tela nao o enxerga (visto no iOS 27.2): quem responde pelo botao e uma View em volta. O que
-  ainda esta na frente dele sai do `screenFree()`; dialogo novo na abertura entra no `isOpeningDialogAhead`
-  (`utils/Utils.ts`). Os segundos do convite contam so com ele a vista (`pushPromptSeenMs`): nunca medir por
-  `Date.now() - shownAt`. Janela nova da lib que ocupe a tela avisa com `setOverlayOpen` (`utils/fullscreen-guard.ts`).
-  Testes: `tests/push-prompt*.test.ts` e a parte 9 do `tests/dialog-order.test.ts`.
+  `PromptButton` (`utils/prompt-button.*`), do sistema so em binario com expo-modules-core 58.2.3 no iPhone e 58.2.0 no
+  Android (`hasExpoCore`): antes dele o SwiftUI some ali, ou arrastar conta como toque. O leitor de tela do iPhone nao o
+  enxerga (visto no iOS 27.2): quem responde pelo botao e uma View em volta. O que ainda esta na frente dele sai do
+  `screenFree()`; dialogo novo na abertura entra no `isOpeningDialogAhead` (`utils/Utils.ts`). Os segundos do convite
+  contam so com ele a vista (`pushPromptSeenMs`): nunca medir por `Date.now() - shownAt`. Janela nova da lib que ocupe a
+  tela avisa com `setOverlayOpen` (`utils/fullscreen-guard.ts`).
+  **Aparencia aprovada pelo Bruno em 23/12/2026 (1.16.0):** botoes e X do sistema em todos os formatos. Nao voltar a
+  desenhar botao em React Native, e nao acertar o `dialog-text` no olho: medir por foto contra o alerta de verdade. Vidro,
+  blur e desfoque em `utils/blur-surface.tsx`; no Android quem desfoca e o `BlurBehind` em volta das telas (o
+  `ExpoUtilsLayout` e o molde ja poem), e `opacity` ou corte numa view acima do efeito apaga o efeito. Cada aparencia com o
+  valor pronto do `push_prompt`: "Receitas", no README, "Pedido de notificacao".
+  Testes: `tests/push-prompt*.test.ts`, `tests/prompt-button.test.ts` e a parte 9 do `tests/dialog-order.test.ts`.
 - **Topicos de assinatura (`utils/rc-status.ts`)**: UM topico de estado por aparelho (`{slug}-purchase-{status}`,
   mesmo valor do `rc_status`) + marcos que ACUMULAM e nunca saem (`-trial_started`, `-converted`). Ordem das
   regras: falha de cobranca > renovacao desligada (`unsubscribeDetectedAt`) > tipo do periodo; `billing_issue`
